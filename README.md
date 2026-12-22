@@ -25,7 +25,7 @@ on the PC at all — just a browser.
 
 - **Minimal footprint.** The desktop explorer is a single Python file that uses only the standard
   library (or a single PowerShell script where Python is locked down). The Android app is about
-  280 KB: plain Java, no AndroidX, no Gradle — built with `javac` + `d8`.
+  290 KB: plain Java, no AndroidX, no Gradle — built with `javac` + `d8`.
 - **No cloud, no accounts.** Data goes directly over local Wi‑Fi; the internet is never involved.
 - **Browser‑only mode.** The phone can serve its own file manager page — a PC with nothing but a
   browser can browse, download and upload files.
@@ -95,6 +95,8 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 - **Hotkeys:** F2 rename, Delete delete, F5 / Ctrl+R refresh, Backspace up, Enter open,
   Ctrl+A select all, Esc close menu.
 - **Properties:** name, folder, type, size, modified date, full path; totals for multi‑selection.
+- **Free space and folder sizes:** phone volumes show their free space, and a folder size can be
+  calculated on demand with **Folder size** in the context menu (App or FTP connections).
 - Sort by name / size / date (folders first), double click opens folders and files.
 - **Speed:** enlarged buffers, `TCP_NODELAY`, keep‑alive, parallel file transfers. A single large
   file is limited by Wi‑Fi: 2.4 GHz usually gives 2–5 MB/s, 5 GHz is noticeably faster; a phone
@@ -110,6 +112,7 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 - **Settings:** phone name, port (1024–65535, default 8788, next free port if busy), **Forget
   computer**, system app settings, battery settings.
 - **SD card:** volumes are detected via `StorageManager`, with diagnostics shown on screen.
+  Each volume on the main screen shows its free space: "free X of Y".
 - **Diagnostics:** recent actions log and the last crash text, with refresh / clear buttons.
 - Permanent random token for the PC; one‑time QR pairing code valid for 15 minutes.
 
@@ -118,9 +121,22 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 1. In the faylik app enable the server — the **Web mode** block shows `http://<phone‑ip>:<port>`
    and a 6‑digit access code (also visible in the notification).
 2. Open that address in any browser on the PC (same Wi‑Fi or phone hotspot) and enter the code.
-3. Browse volumes and folders, download files, upload files (button or drag & drop), create
-   folders, rename and delete.
+3. Browse volumes and folders, download files and folders (as ZIP archives), upload files
+   (button or drag & drop), create folders, rename, delete, select multiple items and move them
+   to other folders.
 
+- **Used and free space:** volumes show free space and a usage bar, and the folder header shows
+  "Used X of Y · free Z". A folder size is calculated on demand with the **Размер** button in the
+  folder row (file and folder counts are in the tooltip).
+- **Sorting and search:** click **Имя / Размер / Тип / Изменён** headers to sort (folders always
+  first); a second click flips the direction and the choice is saved in the browser. The
+  **Поиск по имени** field filters the current folder.
+- **Selection and batch actions:** checkboxes on rows (Shift for a range, **Выделить все**), and
+  an action bar: **Скачать** (several files and folders as one ZIP archive), **Переместить**
+  (destination folder picker with the same Copy / Replace / Skip conflict dialog), **Удалить**.
+  Folder rows also have a **ZIP** button to download them as an archive.
+- **Upload progress:** percent, bytes uploaded of total, speed, time remaining, file number and
+  the files in progress; the **Отменить** button aborts the upload.
 - **Light and dark themes:** the page follows the system color scheme automatically (light by
   default), and the **Тема** button in the header cycles **Auto → Light → Dark** (saved in the
   browser).
@@ -208,12 +224,12 @@ for the JS check, PowerShell 5.1 for the PS version and `pip install pyftpdlib` 
 Tests create temporary folders in the system temp directory and never touch working files.
 
 ```bat
-python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 69 checks
-python tests\app_backend_test.py      :: Python explorer + app, 117 checks
+python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 84 checks
+python tests\app_backend_test.py      :: Python explorer + app, 122 checks
 python tests\explorer_test.py         :: Python explorer + FTP, 73 checks
-python tests\ps_backend_test.py       :: PowerShell explorer, 93 checks
+python tests\ps_backend_test.py       :: PowerShell explorer, 98 checks
 python tests\test_faylik.py           :: quick share faylik.py, 40 checks
-python tests\check_explorer_js.py     :: JS syntax in explorer.html (needs Node.js)
+python tests\check_explorer_js.py     :: JS syntax in explorer.html and web.html (needs Node.js)
 python tests\dex_check.py faylik.apk  :: classes in classes.dex (if the APK is built)
 ```
 

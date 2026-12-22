@@ -1571,16 +1571,24 @@ def app_list(path):
     data = app_json(phone, "GET", "/api/list", [("path", path)])
     entries = []
     for e in data.get("entries") or []:
-        entries.append({
+        item = {
             "name": str(e.get("name") or ""),
             "path": str(e.get("path") or ""),
             "is_dir": bool(e.get("is_dir")),
             "size": int(e.get("size") or 0),
             "mtime": int(e.get("mtime") or 0),
-        })
+        }
+        if isinstance(e.get("total"), (int, float)) and isinstance(e.get("free"), (int, float)):
+            item["total"] = int(e.get("total") or 0)
+            item["free"] = int(e.get("free") or 0)
+        entries.append(item)
     entries = [e for e in entries if e["name"] and e["path"]]
     entries.sort(key=lambda e: (not e["is_dir"], e["name"].casefold()))
-    return {"ok": True, "path": data.get("path") or path, "entries": entries}
+    result = {"ok": True, "path": data.get("path") or path, "entries": entries}
+    if isinstance(data.get("total"), (int, float)) and isinstance(data.get("free"), (int, float)):
+        result["total"] = int(data.get("total") or 0)
+        result["free"] = int(data.get("free") or 0)
+    return result
 
 
 def app_mkdir(path, name):
@@ -1997,6 +2005,45 @@ def delete_phone_sources(backend, items, source_dir=""):
 # --------------------------------------------------------------------------
 # Единые операции с телефоном
 # --------------------------------------------------------------------------
+
+def phone_size(backend, path):
+    path = str(path or "").strip()
+    if backend == "app":
+        target = _app_real_dir(path)
+        phone = app_phone()
+        data = app_json(phone, "GET", "/api/size", [("path", target)], timeout=300)
+        return {
+            "ok": True,
+            "size": int(data.get("size") or 0),
+            "files": int(data.get("files") or 0),
+            "dirs": int(data.get("dirs") or 0),
+        }
+    if backend == "ftp":
+        creds = get_ftp_creds()
+        root = ftp_norm(path or "/")
+        total = {"size": 0, "files": 0, "dirs": 0}
+        with FtpSession(creds) as ftp:
+            stack = [root]
+            while stack:
+                cur = stack.pop()
+                try:
+                    entries = ftp_list(ftp, cur)
+                except UserError:
+                    if cur == root:
+                        raise
+                    continue
+                for e in entries:
+                    if e.get("is_dir"):
+                        total["dirs"] += 1
+                        stack.append(ftp_norm(posixpath.join(cur, str(e.get("name") or ""))))
+                    else:
+                        total["files"] += 1
+                        total["size"] += int(e.get("size") or 0)
+        return {"ok": True, "size": total["size"], "files": total["files"], "dirs": total["dirs"]}
+    if backend == "mtp":
+        raise UserError("Подсчёт размера недоступен для USB (MTP)")
+    raise UserError("Неизвестный способ подключения")
+
 
 def phone_list(backend, path):
     if backend == "ftp":
@@ -2728,6 +2775,8 @@ class Handler(BaseHTTPRequestHandler):
                                 str(data.get("on_conflict") or "copy"))
         if path == "/api/phone/list":
             return phone_list(str(data.get("backend") or ""), str(data.get("path") or "/"))
+        if path == "/api/phone/size":
+            return phone_size(str(data.get("backend") or ""), str(data.get("path") or ""))
         if path == "/api/phone/mkdir":
             return phone_mkdir(str(data.get("backend") or ""), str(data.get("path") or "/"), data.get("name"))
         if path == "/api/phone/rename":

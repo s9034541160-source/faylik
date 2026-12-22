@@ -194,12 +194,26 @@ try:
     st, obj = api("/api/phone/list", {"backend": "app", "path": "@root"})
     roots = obj.get("entries", [])
     check("app list @root: два тома", obj.get("ok") is True and len(roots) == 2 and roots[0]["name"] == "Внутренняя память" and roots[1]["name"] == "Карта памяти (phone_sd)", obj)
+    check("app list @root: занято/свободно у томов",
+          all(isinstance(r.get("total"), int) and r.get("total", 0) > 0
+              and isinstance(r.get("free"), int) and 0 <= r.get("free", -1) <= r.get("total", 0) for r in roots), roots)
     vol1_path = str(vol1.resolve())
     st, obj = api("/api/phone/list", {"backend": "app", "path": vol1_path})
     names = [e["name"] for e in obj.get("entries", [])]
     check("app list: содержимое внутренней памяти", obj.get("ok") is True and {"DCIM", "Download", "root note.txt", "Пустой файл.txt"} <= set(names), names)
     dcm = next((e for e in obj["entries"] if e["name"] == "DCIM"), {})
     check("app list: папка DCIM", dcm.get("is_dir") is True and dcm.get("path") == str(vol1.resolve() / "DCIM"), dcm)
+    check("app list папки: total/free тома в ответе",
+          isinstance(obj.get("total"), int) and obj.get("total", 0) > 0 and isinstance(obj.get("free"), int), obj)
+    exp_size = sum(p.stat().st_size for p in vol1.rglob("*") if p.is_file())
+    exp_files = sum(1 for p in vol1.rglob("*") if p.is_file())
+    st, obj = api("/api/phone/size", {"backend": "app", "path": vol1_path})
+    check("app size: размер, файлы, папки", obj.get("ok") is True and obj.get("size") == exp_size
+          and obj.get("files") == exp_files and obj.get("dirs", 0) >= 2, obj)
+    st, obj = api("/api/phone/size", {"backend": "app", "path": "@root"})
+    check("app size в @root -> ошибка", obj.get("ok") is False, obj)
+    st, obj = api("/api/phone/size", {"backend": "mtp", "path": vol1_path})
+    check("app size mtp -> ошибка", obj.get("ok") is False, obj)
 
     # --- операции с телефоном через приложение
     st, obj = api("/api/phone/mkdir", {"backend": "app", "path": vol1_path, "name": "Новая папка"})

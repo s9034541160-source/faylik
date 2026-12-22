@@ -15,17 +15,22 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 public class PhoneServer {
 
@@ -40,7 +45,7 @@ public class PhoneServer {
     }
 
     private static final int BLOCK = 256 * 1024;
-    private static final int MAX_LINE = 32 * 1024;
+    private static final int MAX_LINE = 64 * 1024;
     private static final ThreadLocal<Boolean> KEEP_ALIVE = new ThreadLocal<Boolean>();
 
     private final int preferredPort;
@@ -230,7 +235,7 @@ public class PhoneServer {
                     bodyLen = -1;
                 }
             }
-            keep = clientKeep && !rawPath.equals("/api/upload") && bodyLen == 0;
+            keep = clientKeep && !rawPath.equals("/api/upload") && !rawPath.equals("/api/zip") && bodyLen == 0;
             KEEP_ALIVE.set(Boolean.valueOf(keep));
             String remote = socket.getInetAddress() == null ? "" : socket.getInetAddress().getHostAddress();
             if (method.equals("GET") && rawPath.equals("/favicon.ico")) {
@@ -368,6 +373,14 @@ public class PhoneServer {
             handleUpload(first(query, "path"), first(query, "name"), first(query, "overwrite"), headers, in, out);
             return;
         }
+        if (path.equals("/api/size")) {
+            handleSize(first(query, "path"), out);
+            return;
+        }
+        if (path.equals("/api/zip")) {
+            handleZip(method, query, out);
+            return;
+        }
         if (path.equals("/api/file")) {
             handleFile(method, first(query, "path"), out);
             return;
@@ -394,6 +407,8 @@ public class PhoneServer {
                     sb.append("{\"name\":").append(jstr(label))
                             .append(",\"path\":").append(jstr(canon))
                             .append(",\"is_dir\":true,\"size\":0,\"mtime\":").append(v.lastModified() / 1000L)
+                            .append(",\"total\":").append(v.getTotalSpace())
+                            .append(",\"free\":").append(v.getUsableSpace())
                             .append('}');
                 } catch (IOException ignored) {
                 }
@@ -423,8 +438,14 @@ public class PhoneServer {
                 return a.getName().compareToIgnoreCase(b.getName());
             }
         });
+        File vol = volumeOf(dir);
+        long total = vol == null ? 0 : vol.getTotalSpace();
+        long free = vol == null ? 0 : vol.getUsableSpace();
         StringBuilder sb = new StringBuilder();
-        sb.append("{\"ok\":true,\"path\":").append(jstr(dir.getCanonicalPath())).append(",\"entries\":[");
+        sb.append("{\"ok\":true,\"path\":").append(jstr(dir.getCanonicalPath()))
+                .append(",\"total\":").append(total)
+                .append(",\"free\":").append(free)
+                .append(",\"entries\":[");
         boolean firstEntry = true;
         for (File f : items) {
             String name = f.getName();
@@ -447,6 +468,160 @@ public class PhoneServer {
         }
         sb.append("]}");
         sendJson(out, 200, "OK", sb.toString());
+    }
+
+    private void handleSize(String rawPath, OutputStream out) throws IOException, UserFault {
+        File f = resolve(rawPath);
+        if (!f.exists()) {
+            throw new UserFault("Не найдено");
+        }
+        long size = 0;
+        long files = 0;
+        long dirs = 0;
+        if (f.isFile()) {
+            size = f.length();
+            files = 1;
+        } else if (f.isDirectory()) {
+            ArrayDeque<File> stack = new ArrayDeque<File>();
+            stack.push(f);
+            while (!stack.isEmpty()) {
+                File cur = stack.pop();
+                File[] kids = cur.listFiles();
+                if (kids == null) {
+                    continue;
+                }
+                for (File k : kids) {
+                    if (isTempName(k.getName())) {
+                        continue;
+                    }
+                    if (k.isDirectory()) {
+                        dirs++;
+                        stack.push(k);
+                    } else if (k.isFile()) {
+                        files++;
+                        size += k.length();
+                    }
+                }
+            }
+        } else {
+            throw new UserFault("Не найдено");
+        }
+        sendJson(out, 200, "OK", "{\"ok\":true,\"size\":" + size + ",\"files\":" + files + ",\"dirs\":" + dirs + "}");
+    }
+
+    private void handleZip(String method, Map<String, List<String>> query, OutputStream out)
+            throws IOException, UserFault {
+        List<String> paths = query.get("path");
+        if (paths == null || paths.isEmpty()) {
+            throw new UserFault("Ничего не выбрано");
+        }
+        List<File> items = new ArrayList<File>();
+        for (String raw : paths) {
+            File f = resolve(raw);
+            if (!f.exists()) {
+                throw new UserFault("Не найдено: " + f.getName());
+            }
+            items.add(f);
+        }
+        String zipName = first(query, "name");
+        if (zipName == null || zipName.trim().isEmpty()) {
+            if (items.size() == 1) {
+                File one = items.get(0);
+                zipName = one.isDirectory() ? one.getName() + ".zip" : stripZipExt(one.getName()) + ".zip";
+            } else {
+                zipName = "faylik-files.zip";
+            }
+        } else {
+            zipName = cleanName(zipName);
+            if (!zipName.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                zipName += ".zip";
+            }
+        }
+        String ascii = asciiFallback(zipName);
+        String enc = URLEncoder.encode(zipName, "UTF-8").replace("+", "%20");
+        StringBuilder head = new StringBuilder();
+        head.append("HTTP/1.1 200 OK\r\n");
+        head.append("Content-Type: application/zip\r\n");
+        head.append("Content-Disposition: attachment; filename=\"").append(ascii)
+                .append("\"; filename*=UTF-8''").append(enc).append("\r\n");
+        head.append("Cache-Control: no-store\r\n");
+        head.append("Connection: close\r\n\r\n");
+        out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+        if (method.equals("HEAD")) {
+            out.flush();
+            return;
+        }
+        ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(out, 64 * 1024));
+        byte[] buf = new byte[BLOCK];
+        Set<String> used = new HashSet<String>();
+        for (File f : items) {
+            addZipEntry(zos, f, uniqueZipBase(used, f.getName()), buf);
+        }
+        zos.finish();
+        zos.flush();
+    }
+
+    private static String stripZipExt(String name) {
+        if (name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            return name.substring(0, name.length() - 4);
+        }
+        return name;
+    }
+
+    private static String uniqueZipBase(Set<String> used, String name) {
+        String candidate = name;
+        String stem = name;
+        String ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            stem = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        int i = 1;
+        while (!used.add(candidate.toLowerCase(Locale.ROOT))) {
+            candidate = stem + " (" + i + ")" + ext;
+            i++;
+        }
+        return candidate;
+    }
+
+    private static void addZipEntry(ZipOutputStream zos, File f, String entryPath, byte[] buf) throws IOException {
+        if (f.isDirectory()) {
+            zos.putNextEntry(new ZipEntry(entryPath + "/"));
+            zos.closeEntry();
+            File[] kids = f.listFiles();
+            if (kids == null) {
+                return;
+            }
+            List<File> sorted = new ArrayList<File>();
+            for (File k : kids) {
+                if (!isTempName(k.getName())) {
+                    sorted.add(k);
+                }
+            }
+            Collections.sort(sorted, new Comparator<File>() {
+                public int compare(File a, File b) {
+                    return a.getName().compareToIgnoreCase(b.getName());
+                }
+            });
+            for (File k : sorted) {
+                addZipEntry(zos, k, entryPath + "/" + k.getName(), buf);
+            }
+        } else if (f.isFile()) {
+            ZipEntry entry = new ZipEntry(entryPath);
+            entry.setTime(f.lastModified());
+            zos.putNextEntry(entry);
+            InputStream fin = new BufferedInputStream(new FileInputStream(f));
+            try {
+                int n;
+                while ((n = fin.read(buf)) >= 0) {
+                    zos.write(buf, 0, n);
+                }
+            } finally {
+                fin.close();
+            }
+            zos.closeEntry();
+        }
     }
 
     private void handleMkdir(String rawPath, String name, OutputStream out) throws IOException, UserFault {
@@ -741,6 +916,21 @@ public class PhoneServer {
             throw new UserFault("Некорректный путь");
         }
         throw new UserFault("Путь вне памяти телефона");
+    }
+
+    private File volumeOf(File dir) {
+        try {
+            String canon = dir.getCanonicalPath();
+            File[] vols = volumes;
+            for (File v : vols) {
+                String vc = v.getCanonicalPath();
+                if (canon.equals(vc) || canon.startsWith(vc + File.separator)) {
+                    return v;
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return null;
     }
 
     private boolean isVolumeRoot(File f) {

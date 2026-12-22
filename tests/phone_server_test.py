@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -109,6 +111,34 @@ try:
     note = next((e for e in obj.get("entries", []) if e["name"] == "Заметки.txt"), {})
     check("list: размер и флаг файла", note.get("size") == len("привет с телефона".encode("utf-8")) and note.get("is_dir") is False and note.get("mtime", 0) > 0, note)
     check("list: путь элемента абсолютный", note.get("path") == str(vol1.resolve() / "Заметки.txt"), note.get("path"))
+
+    st, obj = api("GET", "/api/list", [("path", "@root")])
+    roots_space = obj.get("entries", [])
+    check("list @root: занято/свободно у томов", st == 200 and len(roots_space) == 2
+          and all(isinstance(v.get("total"), int) and v.get("total", 0) > 0
+                  and isinstance(v.get("free"), int) and 0 <= v.get("free", -1) <= v.get("total", 0)
+                  for v in roots_space), roots_space)
+    st, obj = api("GET", "/api/list", [("path", str(vol1))])
+    check("list папки: свободное место тома в ответе", st == 200
+          and isinstance(obj.get("total"), int) and obj.get("total", 0) > 0
+          and isinstance(obj.get("free"), int) and 0 <= obj.get("free", -1) <= obj.get("total", 0), obj)
+
+    exp_files = [p for p in vol1.rglob("*") if p.is_file()]
+    exp_dirs = [p for p in vol1.rglob("*") if p.is_dir()]
+    st, obj = api("GET", "/api/size", [("path", str(vol1))])
+    check("size папки: сумма, файлы, папки", st == 200 and obj.get("ok") is True
+          and obj.get("size") == sum(p.stat().st_size for p in exp_files)
+          and obj.get("files") == len(exp_files) and obj.get("dirs") == len(exp_dirs), obj)
+    st, obj = api("GET", "/api/size", [("path", str(vol1 / "Заметки.txt"))])
+    check("size файла", st == 200 and obj.get("size") == (vol1 / "Заметки.txt").stat().st_size and obj.get("files") == 1, obj)
+    temp_part = vol1 / ".temp.part"
+    temp_part.write_bytes(b"1234567890")
+    st, obj = api("GET", "/api/size", [("path", str(vol1))])
+    check("size: временные .part не считаются", obj.get("size") == sum(p.stat().st_size for p in exp_files)
+          and obj.get("files") == len(exp_files), obj)
+    temp_part.unlink()
+    st, obj = api("GET", "/api/size", [("path", str(TMP / "nope"))])
+    check("size вне памяти -> ошибка", st == 400 and obj.get("ok") is False, obj)
 
     st, obj = api("GET", "/api/list", [("path", str(TMP / "nope"))])
     check("list вне памяти -> ошибка", st == 400 and obj.get("ok") is False and "вне памяти" in obj.get("error", ""), obj)
@@ -242,6 +272,39 @@ try:
     st, obj = api("GET", "/api/unknown")
     check("неизвестный запрос -> 404", st == 404 and obj.get("ok") is False, (st, obj))
 
+    # --- ZIP-архив по запросу
+    zp = vol1 / "Zip папка"
+    (zp / "вложенная").mkdir(parents=True)
+    (zp / "a.txt").write_bytes(b"zip-a")
+    b_bytes = os.urandom(2048)
+    (zp / "вложенная" / "b.bin").write_bytes(b_bytes)
+    (zp / ".tmp.part").write_bytes(b"skip-me")
+    q = urllib.parse.urlencode([("token", TOKEN), ("path", str(zp)), ("name", "архив.zip")])
+    st, hdr, data = req("GET", "/api/zip?" + q, timeout=30)
+    check("zip: ответ application/zip и Connection: close", st == 200
+          and hdr.get("Content-Type") == "application/zip"
+          and hdr.get("Connection", "").lower() == "close", (st, hdr))
+    cd = hdr.get("Content-Disposition", "")
+    check("zip: имя файла в Content-Disposition", "attachment" in cd and "filename*=UTF-8''" in cd, cd)
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    znames = zf.namelist()
+    check("zip: папка со вложенными файлами и без .part",
+          "Zip папка/a.txt" in znames and "Zip папка/вложенная/b.bin" in znames
+          and "Zip папка/" in znames and not any(n.endswith(".part") for n in znames), znames)
+    check("zip: содержимое совпадает", zf.read("Zip папка/a.txt") == b"zip-a"
+          and zf.read("Zip папка/вложенная/b.bin") == b_bytes)
+    q = urllib.parse.urlencode([("token", TOKEN), ("path", str(zp / "a.txt")),
+                                ("path", str(zp / "вложенная")), ("name", "faylik-files.zip")])
+    st, hdr, data = req("GET", "/api/zip?" + q, timeout=30)
+    znames = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    check("zip: несколько путей", st == 200 and "a.txt" in znames and "вложенная/b.bin" in znames, znames)
+    st, obj = api("GET", "/api/zip", [("path", str(TMP / "нет"))])
+    check("zip: вне памяти -> ошибка", st == 400 and obj.get("ok") is False, obj)
+    st, obj = api("GET", "/api/zip", [])
+    check("zip: без путей -> ошибка", st == 400 and obj.get("ok") is False, obj)
+    st, obj = api("POST", "/api/move", [("path", str(zp / "a.txt")), ("dest_dir", str(vol1 / "Zip папка" / "вложенная"))])
+    check("move после zip: сервер работает", obj.get("ok") is True and (zp / "вложенная" / "a.txt").read_bytes() == b"zip-a", obj)
+
     # кириллица в URL-параметрах и пробелы
     (vol1 / "файл с пробелом.txt").write_bytes(b"space")
     st, obj = api("GET", "/api/list", [("path", str(vol1))])
@@ -259,6 +322,13 @@ try:
           "prefers-color-scheme: dark" in text and 'data-theme="dark"' in text and 'id="theme-btn"' in text)
     check("web: автообновление списка (pollDir по таймеру)",
           "function pollDir()" in text and "setInterval(pollDir, AUTO_REFRESH_MS)" in text)
+    check("web: сортировка, поиск, мультивыделение и прогресс",
+          'id="sort-name"' in text and 'id="sort-size"' in text and 'id="sort-mtime"' in text
+          and 'id="sort-type"' in text and 'id="filter"' in text and 'id="check-all"' in text
+          and 'id="sel-bar"' in text and 'id="move-modal"' in text and 'id="upload-stats"' in text
+          and "function currentView()" in text and "function downloadSelected()" in text
+          and "function confirmMove()" in text and "function renderVolumeSpace" in text
+          and "apiUrl('zip'" in text and "function measureFolderSize" in text)
     check("web: страница совпадает с ассетом", data == web_src, (len(data), len(web_src)))
     st, hdr, data = req("GET", "/index.html")
     check("web: /index.html тоже отдаёт страницу", st == 200 and data == web_src, st)

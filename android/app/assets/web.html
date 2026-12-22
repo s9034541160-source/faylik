@@ -147,6 +147,8 @@
     flex-wrap: wrap;
     flex-shrink: 0;
   }
+  .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .space-info { margin-left: auto; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
   .crumb { border: 0; background: transparent; padding: 4px 8px; color: var(--accent); }
   .crumb.current { color: var(--text); font-weight: 600; }
   .crumb:hover { background: var(--soft); border: 0; }
@@ -160,7 +162,33 @@
     flex-wrap: wrap;
     flex-shrink: 0;
   }
-  .toolbar .hint { margin-left: auto; }
+  #toolbar-hint { margin-left: auto; }
+  input.search {
+    font: inherit;
+    font-size: 13px;
+    letter-spacing: 0;
+    text-align: left;
+    width: 190px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    color: var(--text);
+    background: var(--soft);
+    border: 1px solid var(--line);
+  }
+  #filter-info { color: var(--muted); font-size: 12.5px; }
+
+  .sel-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--soft);
+    flex-shrink: 0;
+  }
+  .sel-bar .sel-count { font-weight: 600; }
+  .sel-bar button { padding: 5px 10px; font-size: 13px; }
 
   .list-wrap { flex: 1; min-height: 0; overflow: auto; }
   .list { width: 100%; border-collapse: collapse; }
@@ -174,9 +202,23 @@
     background: var(--card);
     position: sticky;
     top: 0;
+    z-index: 1;
   }
+  .list th.col-check, .list td.sel-cell { width: 34px; padding-right: 0; }
+  .sel-cell input[type=checkbox], .col-check input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; }
+  .sort-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sort-btn:hover { color: var(--text); }
   .list td { padding: 8px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   .list tr.row:hover { background: var(--soft); }
+  .list tr.row.selected { background: var(--sel); }
   .name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .icon { width: 20px; height: 20px; flex-shrink: 0; display: inline-flex; }
   .icon svg { width: 100%; height: 100%; }
@@ -185,7 +227,22 @@
   .entry-name { overflow-wrap: anywhere; }
   .folder .entry-name { cursor: pointer; font-weight: 600; }
   .folder .entry-name:hover { color: var(--accent); }
-  .size-cell, .date-cell { color: var(--muted); white-space: nowrap; font-size: 13px; }
+  .file .entry-name { cursor: pointer; }
+  .size-cell, .date-cell, .type-cell { color: var(--muted); white-space: nowrap; font-size: 13px; }
+  .size-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12.5px;
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+  .vol-free { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+  .vol-free b { color: var(--text); font-weight: 600; }
+  .meter { width: 110px; height: 5px; background: var(--line); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .actions-cell { white-space: nowrap; text-align: right; }
   .actions-cell > * + * { margin-left: 6px; }
   .actions-cell button { padding: 4px 9px; font-size: 12.5px; }
@@ -204,15 +261,32 @@
   .drop-active .list-wrap { outline: 2px dashed var(--accent); outline-offset: -6px; background: var(--drop); }
 
   .upload-box {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     padding: 8px 14px;
     border-top: 1px solid var(--line);
     background: var(--card);
     flex-shrink: 0;
   }
-  .upload-box progress { width: 160px; height: 10px; accent-color: var(--accent); }
+  .upload-head { display: flex; align-items: center; gap: 10px; }
+  .upload-head button { padding: 3px 9px; font-size: 12px; }
+  .upload-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .upload-box progress { flex: 1; width: auto; height: 12px; accent-color: var(--accent); }
+  .upload-percent { width: 46px; text-align: right; font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .upload-stats { margin-top: 4px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .upload-current { margin-top: 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pick-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    padding: 5px 6px;
+    font-size: 13px;
+  }
+  .pick-item:hover { background: var(--sel); }
+  .pick-empty { color: var(--muted); padding: 6px; }
+  #move-crumbs { color: var(--muted); font-size: 12.5px; }
+  #move-crumbs .crumb { font-size: 12.5px; }
   .modal {
     position: fixed;
     inset: 0;
@@ -223,6 +297,7 @@
     z-index: 100;
     padding: 16px;
   }
+  #conflict-modal { z-index: 110; }
   .modal-card {
     background: var(--card);
     border: 1px solid var(--line);
@@ -267,9 +342,11 @@
     flex-shrink: 0;
   }
   @media (max-width: 640px) {
-    .date-cell, .list th.col-date { display: none; }
+    .date-cell, .list th.col-date, .type-cell, .list th.col-type { display: none; }
     .brand span { display: none; }
     input[type=text] { font-size: 18px; width: 180px; }
+    input.search { width: 150px; }
+    .space-info { white-space: normal; }
   }
 </style>
 </head>
@@ -297,22 +374,37 @@
   </div>
 
   <div id="files-view" hidden>
-    <div class="crumbs-bar" id="crumbs"></div>
+    <div class="crumbs-bar">
+      <div class="crumbs" id="crumbs"></div>
+      <span class="space-info" id="space-info"></span>
+    </div>
     <div class="toolbar">
       <button id="up-btn" title="На уровень вверх">↑ Вверх</button>
       <button id="upload-btn" class="primary">Загрузить файлы</button>
       <input id="file-input" type="file" multiple hidden>
       <button id="mkdir-btn">Новая папка</button>
       <button id="refresh-btn" title="Обновить список">Обновить</button>
+      <input id="filter" class="search" type="search" placeholder="Поиск по имени" aria-label="Поиск по имени" autocomplete="off">
+      <span class="hint" id="filter-info"></span>
       <span class="hint" id="toolbar-hint"></span>
+    </div>
+    <div class="sel-bar" id="sel-bar" hidden>
+      <span class="sel-count" id="sel-count">Выбрано: 0</span>
+      <button id="sel-download" title="Скачать выбранное (несколько — одним ZIP-архивом)">Скачать</button>
+      <button id="sel-move" title="Переместить выбранное в другую папку телефона">Переместить</button>
+      <button id="sel-delete">Удалить</button>
+      <span class="grow"></span>
+      <button id="sel-clear">Снять выделение</button>
     </div>
     <div class="list-wrap" id="list-wrap">
       <table class="list">
         <thead>
           <tr>
-            <th>Имя</th>
-            <th>Размер</th>
-            <th class="col-date">Изменён</th>
+            <th class="col-check"><input type="checkbox" id="check-all" title="Выделить все" aria-label="Выделить все"></th>
+            <th><button type="button" class="sort-btn" id="sort-name" data-key="name">Имя</button></th>
+            <th><button type="button" class="sort-btn" id="sort-size" data-key="size">Размер</button></th>
+            <th class="col-type"><button type="button" class="sort-btn" id="sort-type" data-key="type">Тип</button></th>
+            <th class="col-date"><button type="button" class="sort-btn" id="sort-mtime" data-key="mtime">Изменён</button></th>
             <th style="text-align:right">Действия</th>
           </tr>
         </thead>
@@ -321,8 +413,17 @@
       <div class="empty" id="empty" hidden></div>
     </div>
     <div class="upload-box" id="upload-box" hidden>
-      <span id="upload-label">Загрузка…</span>
-      <progress id="upload-progress" max="100" value="0"></progress>
+      <div class="upload-head">
+        <span id="upload-label">Загрузка…</span>
+        <span class="grow"></span>
+        <button id="upload-cancel" title="Отменить загрузку">Отменить</button>
+      </div>
+      <div class="upload-row">
+        <progress id="upload-progress" max="1000" value="0"></progress>
+        <span class="upload-percent" id="upload-percent">0%</span>
+      </div>
+      <div class="upload-stats" id="upload-stats"></div>
+      <div class="upload-current" id="upload-current"></div>
     </div>
   </div>
 </main>
@@ -330,16 +431,30 @@
 <footer>faylik · страницу отдаёт телефон, данные идут напрямую по Wi‑Fi</footer>
 <div id="conflict-modal" class="modal" hidden>
   <div class="modal-card">
-    <div class="modal-title">Файлы уже есть</div>
+    <div class="modal-title" id="conflict-title">Файлы уже есть</div>
     <div class="modal-text" id="conflict-count"></div>
     <div class="modal-list" id="conflict-list"></div>
-    <div class="modal-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.</div>
+    <div class="modal-hint" id="conflict-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.</div>
     <div class="modal-actions">
       <button id="conflict-replace">Заменить</button>
       <button id="conflict-copy" class="primary">Копировать</button>
       <button id="conflict-skip">Пропустить</button>
       <span class="grow"></span>
       <button id="conflict-cancel">Отмена</button>
+    </div>
+  </div>
+</div>
+<div id="move-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-title" id="move-title">Переместить</div>
+    <div class="crumbs" id="move-crumbs"></div>
+    <div class="modal-list" id="move-list"></div>
+    <div class="modal-hint" id="move-hint">Выберите папку на телефоне, куда переместить выбранное.</div>
+    <div class="modal-actions">
+      <button id="move-up" title="На уровень вверх">↑ Вверх</button>
+      <button id="move-here" class="primary">Переместить сюда</button>
+      <span class="grow"></span>
+      <button id="move-cancel">Отмена</button>
     </div>
   </div>
 </div>
@@ -354,7 +469,30 @@
 
   var stack = [];
   var entries = [];
+  var entriesByPath = {};
   var busy = false;
+  var selected = new Set();
+  var lastIndex = -1;
+  var filterText = '';
+  var folderSizes = {};
+  var folderMeta = {};
+  var volSpace = null;
+  var uploadCancel = null;
+  var moveStack = [];
+  var moveItems = [];
+  var moveDirs = [];
+  var moveLoading = false;
+  var moveSourceDir = '';
+  var SORT_STORAGE_KEY = 'faylik-web-sort';
+  var sortKey = 'name';
+  var sortDir = 1;
+  try {
+    var savedSort = String(localStorage.getItem(SORT_STORAGE_KEY) || '').split(':');
+    if (['name', 'size', 'mtime', 'type'].indexOf(savedSort[0]) >= 0) {
+      sortKey = savedSort[0];
+      sortDir = savedSort[1] === '-1' ? -1 : 1;
+    }
+  } catch (e) {}
 
   var THEME_KEY = 'faylik-web-theme';
   var THEME_MODES = ['auto', 'light', 'dark'];
@@ -403,6 +541,23 @@
     return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
+  function fmtDuration(sec) {
+    if (!isFinite(sec) || sec < 0) return '—';
+    if (sec < 1) return '<1 с';
+    if (sec < 60) return Math.round(sec) + ' с';
+    var m = Math.floor(sec / 60);
+    var s = Math.round(sec % 60);
+    if (m >= 60) {
+      return Math.floor(m / 60) + ' ч ' + (m % 60) + ' мин';
+    }
+    return m + ' мин ' + (s < 10 ? '0' : '') + s + ' с';
+  }
+
+  function stampNow() {
+    var d = new Date();
+    return '' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
+  }
+
   function setStatus(text, isError) {
     var bar = $('statusbar');
     bar.textContent = text || 'Готово';
@@ -431,7 +586,7 @@
 
   function entriesSignature(list) {
     return (list || []).map(function (e) {
-      return [e.path || '', e.name || '', e.is_dir ? 1 : 0, e.size || 0, e.mtime || 0].join('\u0001');
+      return [e.path || '', e.name || '', e.is_dir ? 1 : 0, e.size || 0, e.mtime || 0, e.free || 0, e.total || 0].join('\u0001');
     }).join('\u0002');
   }
 
@@ -492,8 +647,20 @@
     try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
     stack = [];
     entries = [];
+    entriesByPath = {};
+    selected.clear();
+    lastIndex = -1;
+    filterText = '';
+    folderSizes = {};
+    folderMeta = {};
+    volSpace = null;
     lastSig = '';
     polling = false;
+    uploadCancel = null;
+    $('upload-box').hidden = true;
+    if ($('filter')) $('filter').value = '';
+    closeMoveDialog();
+    $('sel-bar').hidden = true;
     showLogin();
   }
 
@@ -532,8 +699,19 @@
       });
   }
 
+  function resetView() {
+    selected.clear();
+    lastIndex = -1;
+    folderSizes = {};
+    folderMeta = {};
+    filterText = '';
+    if ($('filter')) $('filter').value = '';
+  }
+
   function enterRoot() {
+    resetView();
     stack = [{ name: 'Память телефона', path: '@root' }];
+    renderCrumbs();
     loadDir('@root');
   }
 
@@ -550,30 +728,167 @@
       b.title = c.name;
       b.addEventListener('click', function () {
         if (i === stack.length - 1) return;
+        resetView();
         stack = stack.slice(0, i + 1);
         loadDir(currentPath());
       });
       box.appendChild(b);
     });
+    var si = $('space-info');
+    if (si) {
+      if (currentPath() === '@root' || !volSpace || !volSpace.total) {
+        si.textContent = '';
+        si.title = '';
+      } else {
+        var used = Math.max(0, volSpace.total - volSpace.free);
+        si.textContent = 'Занято ' + fmtSize(used) + ' из ' + fmtSize(volSpace.total) + ' · свободно ' + fmtSize(volSpace.free);
+        si.title = 'Свободно ' + fmtSize(volSpace.free) + ', занято ' + fmtSize(used) + ' из ' + fmtSize(volSpace.total);
+      }
+    }
+  }
+
+  function entryTypeLabel(e) {
+    if (e.is_dir) return 'Папка';
+    var name = String(e.name || '');
+    var dot = name.lastIndexOf('.');
+    if (dot <= 0) return 'Файл';
+    return name.slice(dot + 1).toUpperCase();
+  }
+
+  function currentView() {
+    var q = filterText.trim().toLowerCase();
+    var list = entries.filter(function (e) {
+      return !q || String(e.name || '').toLowerCase().indexOf(q) >= 0;
+    });
+    list.sort(function (a, b) {
+      if (!!a.is_dir !== !!b.is_dir) return a.is_dir ? -1 : 1;
+      var cmp = 0;
+      if (sortKey === 'size') cmp = (a.size || 0) - (b.size || 0);
+      else if (sortKey === 'mtime') cmp = (a.mtime || 0) - (b.mtime || 0);
+      else if (sortKey === 'type') cmp = entryTypeLabel(a).localeCompare(entryTypeLabel(b), 'ru', { sensitivity: 'base' });
+      else cmp = String(a.name).localeCompare(String(b.name), 'ru', { sensitivity: 'base', numeric: true });
+      if (cmp === 0) cmp = String(a.name).localeCompare(String(b.name), 'ru', { sensitivity: 'base', numeric: true });
+      return cmp * sortDir;
+    });
+    return list;
+  }
+
+  function updateSortHeaders() {
+    var cols = [['name', 'Имя'], ['size', 'Размер'], ['mtime', 'Изменён'], ['type', 'Тип']];
+    cols.forEach(function (c) {
+      var btn = document.getElementById('sort-' + c[0]);
+      if (!btn) return;
+      btn.textContent = c[1] + (sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : '');
+      btn.title = 'Сортировать по: ' + c[1].toLowerCase() + (sortKey === c[0] ? ' (нажмите, чтобы изменить направление)' : '');
+    });
+  }
+
+  function toggleSort(key) {
+    if (sortKey === key) sortDir = -sortDir;
+    else { sortKey = key; sortDir = 1; }
+    try { localStorage.setItem(SORT_STORAGE_KEY, sortKey + ':' + sortDir); } catch (e) {}
+    renderList();
+  }
+
+  function pruneSelection() {
+    var alive = {};
+    entries.forEach(function (e) { alive[e.path] = true; });
+    var drop = [];
+    selected.forEach(function (p) { if (!alive[p]) drop.push(p); });
+    drop.forEach(function (p) { selected.delete(p); });
+  }
+
+  function selectedEntries() {
+    var out = [];
+    entries.forEach(function (e) { if (selected.has(e.path)) out.push(e); });
+    return out;
+  }
+
+  function onRowToggle(index, ev) {
+    var list = currentView();
+    if (ev && ev.shiftKey && lastIndex >= 0) {
+      selectRange(lastIndex, index);
+      return;
+    }
+    var entry = list[index];
+    if (!entry) return;
+    if (selected.has(entry.path)) selected.delete(entry.path);
+    else selected.add(entry.path);
+    lastIndex = index;
+    renderList();
+  }
+
+  function selectRange(from, to) {
+    var list = currentView();
+    if (from < 0 || from >= list.length) from = to;
+    var a = Math.min(from, to);
+    var b = Math.max(from, to);
+    for (var i = a; i <= b; i++) selected.add(list[i].path);
+    lastIndex = to;
+    renderList();
+  }
+
+  function renderVolumeSpace(td, entry) {
+    var used = Math.max(0, entry.total - entry.free);
+    var pct = entry.total > 0 ? Math.min(100, Math.round(used * 100 / entry.total)) : 0;
+    var line = el('div', 'vol-free');
+    line.appendChild(document.createTextNode('свободно '));
+    line.appendChild(el('b', '', fmtSize(entry.free)));
+    line.appendChild(document.createTextNode(' из ' + fmtSize(entry.total)));
+    td.appendChild(line);
+    var meter = el('div', 'meter');
+    meter.title = 'Занято ' + fmtSize(used) + ' (' + pct + '%) · свободно ' + fmtSize(entry.free) + ' из ' + fmtSize(entry.total);
+    var fill = el('i');
+    fill.style.width = pct + '%';
+    meter.appendChild(fill);
+    td.appendChild(meter);
   }
 
   function renderList() {
     var tbody = $('rows');
     tbody.textContent = '';
     var root = currentPath() === '@root';
-    var list = entries.slice().sort(function (a, b) {
-      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
-      return a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' });
-    });
+    var list = currentView();
+    entriesByPath = {};
+    entries.forEach(function (e) { entriesByPath[e.path] = e; });
     var empty = $('empty');
     if (!list.length) {
-      empty.textContent = root ? 'Телефон не отдал ни одного тома памяти' : 'Папка пуста';
+      empty.textContent = entries.length
+        ? 'Ничего не найдено по запросу «' + filterText.trim() + '»'
+        : (root ? 'Телефон не отдал ни одного тома памяти' : 'Папка пуста');
       empty.hidden = false;
     } else {
       empty.hidden = true;
     }
-    list.forEach(function (entry) {
-      var tr = el('tr', 'row ' + (entry.is_dir ? 'folder' : 'file'));
+    list.forEach(function (entry, index) {
+      var tr = el('tr', 'row ' + (entry.is_dir ? 'folder' : 'file') + (selected.has(entry.path) ? ' selected' : ''));
+      if (!root) {
+        var tdSel = el('td', 'sel-cell');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = selected.has(entry.path);
+        cb.title = 'Выделить';
+        cb.setAttribute('aria-label', 'Выделить ' + entry.name);
+        cb.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (ev.shiftKey) {
+            ev.preventDefault();
+            selectRange(lastIndex, index);
+          } else {
+            onRowToggle(index, ev);
+          }
+        });
+        tdSel.appendChild(cb);
+        tr.appendChild(tdSel);
+        tr.addEventListener('click', function (ev) {
+          var t = ev.target;
+          if (t && t.closest && t.closest('button, a, input, .entry-name')) return;
+          onRowToggle(index, ev);
+        });
+      } else {
+        tr.appendChild(el('td', 'sel-cell'));
+      }
+
       var tdName = el('td');
       var wrap = el('div', 'name-cell');
       var icon = el('span', 'icon');
@@ -585,27 +900,64 @@
         name.addEventListener('click', function () { openFolder(entry); });
       } else {
         name.title = entry.name;
+        if (!root) {
+          name.addEventListener('click', function (ev) { onRowToggle(index, ev); });
+        }
       }
       wrap.appendChild(name);
       tdName.appendChild(wrap);
       tr.appendChild(tdName);
 
-      tr.appendChild(el('td', 'size-cell', entry.is_dir ? '—' : fmtSize(entry.size)));
+      var sizeTd = el('td', 'size-cell');
+      if (root && typeof entry.free === 'number' && typeof entry.total === 'number' && entry.total > 0) {
+        renderVolumeSpace(sizeTd, entry);
+      } else if (entry.is_dir) {
+        var sz = folderSizes[entry.path];
+        if (sz === 'pending') {
+          sizeTd.textContent = 'считаю…';
+        } else if (typeof sz === 'number') {
+          sizeTd.textContent = fmtSize(sz);
+          var meta = folderMeta[entry.path] || {};
+          sizeTd.title = 'Размер папки: ' + fmtSize(sz) + ' (' + sz.toLocaleString('ru-RU') + ' байт)' +
+            (meta.files !== undefined ? ' · файлов: ' + meta.files + ', папок: ' + meta.dirs : '');
+        } else {
+          var sb = el('button', 'size-btn', 'Размер');
+          sb.type = 'button';
+          sb.title = 'Посчитать размер папки';
+          sb.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            measureFolderSize(entry);
+          });
+          sizeTd.appendChild(sb);
+        }
+      } else {
+        sizeTd.textContent = fmtSize(entry.size);
+      }
+      tr.appendChild(sizeTd);
+
+      tr.appendChild(el('td', 'type-cell', entryTypeLabel(entry)));
       tr.appendChild(el('td', 'date-cell', fmtDate(entry.mtime)));
 
       var tdAct = el('td', 'actions-cell');
-      if (!entry.is_dir) {
-        var a = el('a', 'btn-link', 'Скачать');
-        a.href = apiUrl('file', { path: entry.path });
-        a.setAttribute('download', entry.name);
-        tdAct.appendChild(a);
-      }
       if (!root) {
+        if (!entry.is_dir) {
+          var a = el('a', 'btn-link', 'Скачать');
+          a.href = apiUrl('file', { path: entry.path });
+          a.setAttribute('download', entry.name);
+          tdAct.appendChild(a);
+        } else {
+          var z = el('a', 'btn-link', 'ZIP');
+          z.href = apiUrl('zip', { path: [entry.path], name: entry.name + '.zip' });
+          z.title = 'Скачать папку архивом';
+          tdAct.appendChild(z);
+        }
         var ren = el('button', '', 'Переименовать');
+        ren.type = 'button';
         ren.addEventListener('click', function () { renameEntry(entry); });
         tdAct.appendChild(ren);
         var del = el('button', '', 'Удалить');
-        del.addEventListener('click', function () { deleteEntry(entry); });
+        del.type = 'button';
+        del.addEventListener('click', function () { deleteEntries([entry]); });
         tdAct.appendChild(del);
       }
       tr.appendChild(tdAct);
@@ -622,6 +974,36 @@
     $('toolbar-hint').textContent = root
       ? 'Откройте «Внутреннюю память» или карту памяти, чтобы загружать файлы и создавать папки'
       : (busy ? 'Идёт операция…' : 'Файлы можно перетащить в список');
+    updateSelBar();
+    updateSortHeaders();
+  }
+
+  function updateSelBar() {
+    var root = currentPath() === '@root';
+    var count = selected.size;
+    var bar = $('sel-bar');
+    bar.hidden = root || count === 0;
+    $('sel-count').textContent = 'Выбрано: ' + count;
+    var dis = busy || count === 0;
+    $('sel-download').disabled = dis;
+    $('sel-move').disabled = dis;
+    $('sel-delete').disabled = dis;
+    $('sel-clear').disabled = count === 0;
+    var all = $('check-all');
+    var list = currentView();
+    if (root || !list.length) {
+      all.disabled = true;
+      all.checked = false;
+      all.indeterminate = false;
+    } else {
+      all.disabled = busy;
+      var selVisible = 0;
+      list.forEach(function (e) { if (selected.has(e.path)) selVisible++; });
+      all.checked = selVisible === list.length;
+      all.indeterminate = selVisible > 0 && selVisible < list.length;
+    }
+    var q = filterText.trim();
+    $('filter-info').textContent = q ? ('Найдено: ' + list.length + ' из ' + entries.length) : '';
   }
 
   function loadDir(path) {
@@ -632,9 +1014,12 @@
       .then(function (data) {
         entries = data.entries || [];
         lastSig = entriesSignature(entries);
+        volSpace = (typeof data.total === 'number' && typeof data.free === 'number')
+          ? { total: data.total, free: data.free } : null;
         if (data.path) {
           stack[stack.length - 1].path = data.path;
         }
+        pruneSelection();
         busy = false;
         renderCrumbs();
         renderList();
@@ -652,6 +1037,7 @@
     if (document.hidden) return;
     if ($('files-view').hidden) return;
     if (!$('conflict-modal').hidden) return;
+    if (!$('move-modal').hidden) return;
     if (!$('upload-box').hidden) return;
     var reqPath = currentPath();
     polling = true;
@@ -662,12 +1048,17 @@
         if ($('files-view').hidden) return;
         if (currentPath() !== reqPath) return;
         var fresh = data.entries || [];
+        var freshSpace = (typeof data.total === 'number' && typeof data.free === 'number')
+          ? { total: data.total, free: data.free } : null;
         if (data.path && stack.length) {
           stack[stack.length - 1].path = data.path;
         }
-        if (entriesSignature(fresh) === lastSig) return;
+        var spaceChanged = JSON.stringify(freshSpace) !== JSON.stringify(volSpace);
+        if (entriesSignature(fresh) === lastSig && !spaceChanged) return;
         entries = fresh;
+        volSpace = freshSpace;
         lastSig = entriesSignature(entries);
+        pruneSelection();
         renderCrumbs();
         renderList();
         var bar = $('statusbar');
@@ -681,6 +1072,7 @@
   }
 
   function openFolder(entry) {
+    resetView();
     stack.push({ name: entry.name, path: entry.path });
     renderCrumbs();
     loadDir(entry.path);
@@ -688,6 +1080,13 @@
 
   function refresh() {
     loadDir(currentPath());
+  }
+
+  function reloadWithStatus(msg, isError) {
+    return loadDir(currentPath()).then(function () {
+      var bar = $('statusbar');
+      if (!bar.classList.contains('err')) setStatus(msg, isError);
+    });
   }
 
   function renameEntry(entry) {
@@ -701,8 +1100,7 @@
     api('rename', { path: entry.path, new_name: name }, 'POST')
       .then(function () {
         busy = false;
-        setStatus('Переименовано: ' + name);
-        return loadDir(currentPath());
+        return reloadWithStatus('Переименовано: ' + name);
       })
       .catch(function (e) {
         busy = false;
@@ -711,17 +1109,295 @@
       });
   }
 
-  function deleteEntry(entry) {
-    if (busy) return;
-    var note = entry.is_dir ? 'Папка будет удалена со всем содержимым.' : 'Файл будет удалён с телефона.';
-    if (!confirm('Удалить «' + entry.name + '»?\n' + note)) return;
+  function deleteEntries(list) {
+    if (busy || !list.length) return;
+    var msg;
+    if (list.length === 1) {
+      var e = list[0];
+      var note = e.is_dir ? 'Папка будет удалена со всем содержимым.' : 'Файл будет удалён с телефона.';
+      msg = 'Удалить «' + e.name + '»?\n' + note;
+    } else {
+      var dirs = 0;
+      var files = 0;
+      list.forEach(function (x) { if (x.is_dir) dirs++; else files++; });
+      msg = 'Удалить выбранные элементы (' + list.length + ')?\nПапок: ' + dirs + ', файлов: ' + files +
+        '.\nПапки будут удалены со всем содержимым.';
+    }
+    if (!confirm(msg)) return;
     busy = true;
     updateToolbar();
-    api('delete', { path: [entry.path] }, 'POST')
+    setStatus('Удаление: ' + list.length + ' элем.…');
+    var paths = list.map(function (x) { return x.path; });
+    var count = list.length;
+    api('delete', { path: paths }, 'POST')
       .then(function () {
         busy = false;
-        setStatus('Удалено: ' + entry.name);
-        return loadDir(currentPath());
+        paths.forEach(function (p) { selected.delete(p); });
+        return reloadWithStatus('Удалено: ' + count);
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  function measureFolderSize(entry) {
+    if (folderSizes[entry.path] === 'pending') return;
+    folderSizes[entry.path] = 'pending';
+    renderList();
+    setStatus('Считаю размер «' + entry.name + '»…');
+    api('size', { path: entry.path })
+      .then(function (data) {
+        folderSizes[entry.path] = Number(data.size) || 0;
+        folderMeta[entry.path] = { files: Number(data.files) || 0, dirs: Number(data.dirs) || 0 };
+        setStatus('Размер «' + entry.name + '»: ' + fmtSize(folderSizes[entry.path]) +
+          ' · файлов: ' + folderMeta[entry.path].files + ', папок: ' + folderMeta[entry.path].dirs);
+        renderList();
+      })
+      .catch(function (e) {
+        delete folderSizes[entry.path];
+        if (!token) return;
+        renderList();
+        setStatus(e.message, true);
+      });
+  }
+
+  function triggerDownload(url) {
+    var a = document.createElement('a');
+    a.href = url;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { a.remove(); }, 1000);
+  }
+
+  function downloadSelected() {
+    var sel = selectedEntries();
+    if (!sel.length) return;
+    if (sel.length === 1 && !sel[0].is_dir) {
+      triggerDownload(apiUrl('file', { path: sel[0].path }));
+      setStatus('Скачивание: ' + sel[0].name);
+      return;
+    }
+    var params = { path: sel.map(function (e) { return e.path; }) };
+    if (sel.length === 1 && sel[0].is_dir) params.name = sel[0].name + '.zip';
+    else params.name = 'faylik-' + stampNow() + '.zip';
+    triggerDownload(apiUrl('zip', params));
+    setStatus('Скачивание архива: ' + sel.length + ' элем. (ZIP)');
+  }
+
+  function clearSelection() {
+    selected.clear();
+    lastIndex = -1;
+    renderList();
+  }
+
+  function closeMoveDialog() {
+    var modal = $('move-modal');
+    if (modal) modal.hidden = true;
+    moveStack = [];
+    moveItems = [];
+    moveDirs = [];
+    moveLoading = false;
+    moveSourceDir = '';
+  }
+
+  function openMoveDialog() {
+    if (busy) return;
+    var sel = selectedEntries();
+    if (!sel.length) return;
+    moveItems = sel;
+    moveSourceDir = currentPath();
+    if (moveSourceDir === '@root') return;
+    moveStack = stack.slice(1).map(function (c) { return { name: c.name, path: c.path }; });
+    if (!moveStack.length || moveStack[moveStack.length - 1].path !== moveSourceDir) {
+      moveStack.push({ name: 'Текущая папка', path: moveSourceDir });
+    }
+    $('move-title').textContent = 'Переместить: ' + sel.length + ' элем.';
+    $('move-modal').hidden = false;
+    loadMoveDir();
+  }
+
+  function loadMoveDir() {
+    var path = moveStack.length ? moveStack[moveStack.length - 1].path : '';
+    if (!path) return;
+    moveLoading = true;
+    moveDirs = [];
+    renderMove();
+    api('list', { path: path })
+      .then(function (data) {
+        moveLoading = false;
+        var dirs = (data.entries || []).filter(function (e) { return e.is_dir; });
+        dirs.sort(function (a, b) {
+          return String(a.name).localeCompare(String(b.name), 'ru', { sensitivity: 'base', numeric: true });
+        });
+        moveDirs = dirs;
+        renderMove();
+      })
+      .catch(function (e) {
+        moveLoading = false;
+        renderMove();
+        if (!token) return;
+        setStatus(e.message, true);
+      });
+  }
+
+  function renderMove() {
+    var bar = $('move-crumbs');
+    bar.textContent = '';
+    moveStack.forEach(function (c, i) {
+      if (i) bar.appendChild(el('span', 'sep', '›'));
+      var b = el('button', 'crumb' + (i === moveStack.length - 1 ? ' current' : ''), c.name);
+      b.type = 'button';
+      b.title = c.path;
+      b.addEventListener('click', function () {
+        if (i === moveStack.length - 1) return;
+        moveStack = moveStack.slice(0, i + 1);
+        loadMoveDir();
+      });
+      bar.appendChild(b);
+    });
+    var box = $('move-list');
+    box.textContent = '';
+    if (moveLoading) {
+      box.appendChild(el('div', 'pick-empty', 'Загрузка…'));
+    } else if (!moveDirs.length) {
+      box.appendChild(el('div', 'pick-empty', 'Подпапок нет'));
+    } else {
+      moveDirs.forEach(function (d) {
+        var b = el('button', 'pick-item', '▸ ' + d.name);
+        b.type = 'button';
+        b.title = 'Открыть «' + d.name + '»';
+        b.addEventListener('click', function () {
+          moveStack.push({ name: d.name, path: d.path });
+          loadMoveDir();
+        });
+        box.appendChild(b);
+      });
+    }
+    $('move-up').disabled = moveLoading || moveStack.length <= 1;
+    var dest = moveStack.length ? moveStack[moveStack.length - 1].path : '';
+    var reason = '';
+    if (moveLoading) reason = 'Загрузка…';
+    else if (!dest) reason = 'Выберите папку';
+    else if (dest === moveSourceDir) reason = 'Это текущая папка — войдите в подпапку или поднимитесь выше';
+    else {
+      for (var i = 0; i < moveItems.length; i++) {
+        var it = moveItems[i];
+        if (it.is_dir && (dest === it.path || dest.indexOf(it.path + '/') === 0 || dest.indexOf(it.path + '\\') === 0)) {
+          reason = 'Нельзя переместить папку «' + it.name + '» внутрь себя';
+          break;
+        }
+      }
+    }
+    $('move-here').disabled = !!reason || busy;
+    var hint = $('move-hint');
+    if (reason) {
+      hint.textContent = reason;
+    } else {
+      var top = moveStack[moveStack.length - 1];
+      hint.textContent = 'Нажмите «Переместить сюда», чтобы переместить выбранное (' + moveItems.length + ' элем.) в «' + (top ? top.name : '') + '».';
+    }
+  }
+
+  function confirmMove() {
+    if (busy || moveLoading || !moveItems.length) return;
+    var dest = moveStack.length ? moveStack[moveStack.length - 1].path : '';
+    if (!dest || dest === moveSourceDir) return;
+    var items = moveItems.slice();
+    busy = true;
+    updateToolbar();
+    setStatus('Проверяю папку назначения…');
+    api('list', { path: dest })
+      .then(function (data) {
+        var destEntries = {};
+        (data.entries || []).forEach(function (e) { destEntries[e.name] = e; });
+        var conflicts = [];
+        items.forEach(function (it) {
+          if (destEntries[it.name]) conflicts.push(it.name);
+        });
+        if (!conflicts.length) {
+          runMove(items, dest, 'copy', 0);
+          return;
+        }
+        askConflict(conflicts, {
+          title: 'Файлы уже есть в папке назначения',
+          countText: conflicts.length === 1
+            ? 'Файл с таким именем уже есть в папке назначения:'
+            : 'Файлы с такими именами уже есть в папке назначения (' + conflicts.length + '):',
+          hint: '«Копировать» — оставить оба (новый получит имя с «(1)»). «Заменить» — перезаписать файлы в папке назначения. «Пропустить» — не перемещать совпадающие.'
+        }).then(function (choice) {
+          if (!choice) {
+            busy = false;
+            updateToolbar();
+            renderMove();
+            setStatus('Перемещение отменено');
+            return;
+          }
+          var list = items;
+          var skipped = 0;
+          if (choice === 'skip') {
+            list = items.filter(function (it) {
+              if (destEntries[it.name]) { skipped++; return false; }
+              return true;
+            });
+          }
+          if (choice === 'replace') {
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i];
+              var exEntry = destEntries[it.name];
+              if (exEntry && exEntry.is_dir && !it.is_dir) {
+                busy = false;
+                updateToolbar();
+                setStatus('Нельзя заменить папку файлом: ' + it.name, true);
+                return;
+              }
+            }
+            var delPaths = items.filter(function (x) { return !!destEntries[x.name]; })
+              .map(function (x) { return destEntries[x.name].path; });
+            if (!delPaths.length) {
+              runMove(list, dest, 'replace', skipped);
+              return;
+            }
+            setStatus('Замена: удаляю старые файлы…');
+            api('delete', { path: delPaths }, 'POST')
+              .then(function () { runMove(list, dest, 'replace', skipped); })
+              .catch(function (e) {
+                busy = false;
+                updateToolbar();
+                setStatus(e.message, true);
+              });
+            return;
+          }
+          if (!list.length) {
+            busy = false;
+            updateToolbar();
+            setStatus('Пропущено: ' + skipped);
+            return;
+          }
+          runMove(list, dest, choice, skipped);
+        });
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        if (!token) return;
+        setStatus(e.message, true);
+      });
+  }
+
+  function runMove(items, dest, mode, skipped) {
+    setStatus('Перемещение: ' + items.length + ' элем.…');
+    api('move', { path: items.map(function (it) { return it.path; }), dest_dir: dest }, 'POST')
+      .then(function (data) {
+        busy = false;
+        var done = Number(data.processed) || 0;
+        items.forEach(function (it) { selected.delete(it.path); });
+        closeMoveDialog();
+        var msg = 'Перемещено: ' + done;
+        if (skipped) msg += ' · пропущено: ' + skipped;
+        return reloadWithStatus(msg);
       })
       .catch(function (e) {
         busy = false;
@@ -741,8 +1417,7 @@
     api('mkdir', { path: currentPath(), name: name }, 'POST')
       .then(function () {
         busy = false;
-        setStatus('Папка создана: ' + name);
-        return loadDir(currentPath());
+        return reloadWithStatus('Папка создана: ' + name);
       })
       .catch(function (e) {
         busy = false;
@@ -754,7 +1429,8 @@
   var UPLOAD_PARALLEL = 3;
   var conflictResolve = null;
 
-  function askConflict(names) {
+  function askConflict(names, opts) {
+    opts = opts || {};
     return new Promise(function (resolve) {
       if (conflictResolve) {
         var prev = conflictResolve;
@@ -772,9 +1448,12 @@
         list.appendChild(el('div', 'modal-more', '… и ещё ' + (names.length - maxShow)));
       }
       var total = (names || []).length;
-      $('conflict-count').textContent = total === 1
+      $('conflict-title').textContent = opts.title || 'Файлы уже есть';
+      $('conflict-count').textContent = opts.countText || (total === 1
         ? 'Файл с таким именем уже есть на телефоне:'
-        : 'Файлы с такими именами уже есть на телефоне (' + total + '):';
+        : 'Файлы с такими именами уже есть на телефоне (' + total + '):');
+      $('conflict-hint').textContent = opts.hint ||
+        '«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.';
       $('conflict-modal').hidden = false;
       var first = $('conflict-copy');
       if (first && first.focus) first.focus();
@@ -860,24 +1539,83 @@
     var failed = 0;
     var cancelled = false;
     var activeXhrs = [];
+    var activeNames = {};
+    var speedSamples = [];
 
-    function updateProgress() {
+    function sumLoaded() {
       var sum = 0;
       for (var i = 0; i < loaded.length; i++) sum += loaded[i];
-      $('upload-progress').value = totalBytes > 0 ? Math.round(sum * 100 / totalBytes) : 0;
+      return sum;
+    }
+
+    function currentSpeed(sum) {
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+      speedSamples.push([now, sum]);
+      while (speedSamples.length > 2 && now - speedSamples[0][0] > 3000) speedSamples.shift();
+      var first = speedSamples[0];
+      var dt = (now - first[0]) / 1000;
+      if (dt < 0.02) return 0;
+      var sp = (sum - first[1]) / dt;
+      return sp > 0 ? sp : 0;
+    }
+
+    function renderProgress(speed) {
+      var sum = sumLoaded();
+      var frac = totalBytes > 0 ? (sum / totalBytes) : (files.length ? (finished + failed) / files.length : 0);
+      if (frac > 1) frac = 1;
+      $('upload-progress').value = Math.round(frac * 1000);
+      $('upload-percent').textContent = Math.floor(frac * 100) + '%';
+      var parts = [];
+      if (totalBytes > 0) parts.push(fmtSize(sum) + ' из ' + fmtSize(totalBytes));
+      else parts.push('файлов: ' + (finished + failed) + ' из ' + files.length);
+      if (speed > 0) parts.push(fmtSize(speed) + '/с');
+      var remaining = Math.max(0, totalBytes - sum);
+      if (speed > 0 && remaining > 0 && totalBytes > 0) parts.push('осталось ~' + fmtDuration(remaining / speed));
+      else if (totalBytes > 0 && speed <= 0 && !cancelled) parts.push('скорость…');
+      if (failed) parts.push('ошибок: ' + failed);
+      $('upload-stats').textContent = parts.join(' · ');
+      var names = Object.keys(activeNames).map(function (k) { return activeNames[k]; });
+      $('upload-current').textContent = names.length ? ('Сейчас: ' + names.join(' · ')) : '';
+      var label = 'Загрузка: ' + finished + ' из ' + files.length;
+      if (active > 0) label += ' · в работе: ' + active;
+      if (failed > 0) label += ' · ошибок: ' + failed;
+      $('upload-label').textContent = label;
+    }
+
+    function updateProgress() {
+      renderProgress(currentSpeed(sumLoaded()));
     }
 
     function finishAll() {
       if (cancelled) return;
+      uploadCancel = null;
       $('upload-box').hidden = true;
       busy = false;
       var msg = failed
         ? ('Загружено: ' + (files.length - failed) + ', с ошибками: ' + failed)
         : ('Загружено файлов: ' + files.length);
       if (skippedCount) msg += ' · пропущено: ' + skippedCount;
-      setStatus(msg, failed > 0);
-      loadDir(dest);
+      loadDir(dest).then(function () {
+        if (!$('statusbar').classList.contains('err')) setStatus(msg, failed > 0);
+      });
     }
+
+    uploadCancel = function () {
+      if (cancelled) return;
+      cancelled = true;
+      uploadCancel = null;
+      activeXhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
+      activeXhrs = [];
+      $('upload-box').hidden = true;
+      var doneCount = finished;
+      busy = false;
+      updateToolbar();
+      var msg = 'Загрузка отменена: загружено ' + doneCount + ' из ' + files.length +
+        (failed ? ', ошибок: ' + failed : '');
+      loadDir(dest).then(function () {
+        if (!$('statusbar').classList.contains('err')) setStatus(msg);
+      });
+    };
 
     function pump() {
       if (cancelled) return;
@@ -892,7 +1630,8 @@
     function startOne(idx) {
       var file = files[idx];
       active++;
-      $('upload-label').textContent = 'Загрузка: ' + Math.min(finished + active, files.length) + ' из ' + files.length + ' · ' + file.name;
+      activeNames[idx] = file.name;
+      updateProgress();
       var xhr = new XMLHttpRequest();
       activeXhrs.push(xhr);
       var params = { path: dest, name: file.name };
@@ -907,6 +1646,7 @@
       };
       xhr.onload = function () {
         active--;
+        delete activeNames[idx];
         if (cancelled) return;
         var ok = false;
         var errText = '';
@@ -916,11 +1656,11 @@
           if (!ok && data && data.error) errText = String(data.error);
         } catch (e) {}
         loaded[idx] = file.size || 0;
-        updateProgress();
         if (!ok) {
           failed++;
           if (xhr.status === 403) {
             cancelled = true;
+            uploadCancel = null;
             activeXhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
             $('upload-box').hidden = true;
             busy = false;
@@ -930,17 +1670,18 @@
           setStatus('Не удалось загрузить «' + file.name + '»' + (errText ? ': ' + errText : ''), true);
         }
         finished++;
-        $('upload-label').textContent = 'Загрузка: ' + finished + ' из ' + files.length;
+        updateProgress();
         pump();
       };
       xhr.onerror = function () {
         active--;
+        delete activeNames[idx];
         if (cancelled) return;
         failed++;
         loaded[idx] = file.size || 0;
-        updateProgress();
         finished++;
         setStatus('Ошибка сети при загрузке «' + file.name + '»', true);
+        updateProgress();
         pump();
       };
       xhr.send(file);
@@ -956,6 +1697,7 @@
   $('logout-btn').addEventListener('click', logout);
   $('up-btn').addEventListener('click', function () {
     if (stack.length > 1) {
+      resetView();
       stack.pop();
       loadDir(currentPath());
     }
@@ -965,12 +1707,53 @@
   $('mkdir-btn').addEventListener('click', makeFolder);
   $('upload-btn').addEventListener('click', function () { $('file-input').click(); });
   $('file-input').addEventListener('change', function () { uploadFiles(this.files); });
+  $('upload-cancel').addEventListener('click', function () {
+    if (uploadCancel) uploadCancel();
+  });
+  $('filter').addEventListener('input', function () {
+    filterText = this.value;
+    lastIndex = -1;
+    renderList();
+  });
+  ['name', 'size', 'mtime', 'type'].forEach(function (key) {
+    var btn = $('sort-' + key);
+    if (btn) btn.addEventListener('click', function () { toggleSort(key); });
+  });
+  $('check-all').addEventListener('change', function () {
+    var list = currentView();
+    var all = this.checked;
+    list.forEach(function (e) {
+      if (all) selected.add(e.path);
+      else selected.delete(e.path);
+    });
+    lastIndex = -1;
+    renderList();
+  });
+  $('sel-download').addEventListener('click', downloadSelected);
+  $('sel-move').addEventListener('click', openMoveDialog);
+  $('sel-delete').addEventListener('click', function () { deleteEntries(selectedEntries()); });
+  $('sel-clear').addEventListener('click', clearSelection);
+  $('move-up').addEventListener('click', function () {
+    if (moveLoading || moveStack.length <= 1) return;
+    moveStack.pop();
+    loadMoveDir();
+  });
+  $('move-here').addEventListener('click', confirmMove);
+  $('move-cancel').addEventListener('click', function () {
+    if (busy) return;
+    closeMoveDialog();
+  });
+  $('move-modal').addEventListener('mousedown', function (e) {
+    if (e.target === $('move-modal') && !busy) closeMoveDialog();
+  });
   $('conflict-replace').addEventListener('click', function () { answerConflict('replace'); });
   $('conflict-copy').addEventListener('click', function () { answerConflict('copy'); });
   $('conflict-skip').addEventListener('click', function () { answerConflict('skip'); });
   $('conflict-cancel').addEventListener('click', function () { answerConflict(null); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !$('conflict-modal').hidden) answerConflict(null);
+    if (e.key !== 'Escape') return;
+    if (!$('conflict-modal').hidden) answerConflict(null);
+    else if (!$('move-modal').hidden && !busy) closeMoveDialog();
   });
 
   var wrap = $('list-wrap');

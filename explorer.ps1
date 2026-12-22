@@ -448,14 +448,40 @@ function Invoke-AppList($Path) {
         $nm = [string](Get-Prop $e 'name' '')
         $pth = [string](Get-Prop $e 'path' '')
         if (-not $nm -or -not $pth) { continue }
-        $entries += @{
+        $entry = @{
             name = $nm; path = $pth; is_dir = [bool](Get-Prop $e 'is_dir' $false);
             size = [long](Get-Prop $e 'size' 0); mtime = [long](Get-Prop $e 'mtime' 0)
         }
+        $et = Get-Prop $e 'total' $null
+        $ef = Get-Prop $e 'free' $null
+        if ($null -ne $et -and $null -ne $ef) {
+            $entry.total = [long]$et
+            $entry.free = [long]$ef
+        }
+        $entries += $entry
     }
     $entries = @($entries | Sort-Object @{ Expression = { if ($_.is_dir) { 0 } else { 1 } } }, @{ Expression = { $_.name.ToLowerInvariant() } })
     $rp = [string](Get-Prop $data 'path' $Path)
-    return @{ ok = $true; path = $rp; entries = $entries }
+    $result = @{ ok = $true; path = $rp; entries = $entries }
+    $dt = Get-Prop $data 'total' $null
+    $df = Get-Prop $data 'free' $null
+    if ($null -ne $dt -and $null -ne $df) {
+        $result.total = [long]$dt
+        $result.free = [long]$df
+    }
+    return $result
+}
+
+function Invoke-AppSize($Path) {
+    $phone = Get-AppPhone
+    $target = Get-AppRealDir ([string]$Path)
+    $data = Invoke-PhoneJson $phone 'GET' '/api/size' @{ path = $target } 300
+    return @{
+        ok = $true
+        size = [long](Get-Prop $data 'size' 0)
+        files = [int](Get-Prop $data 'files' 0)
+        dirs = [int](Get-Prop $data 'dirs' 0)
+    }
 }
 
 function Invoke-AppMkdir($Path, $Name) {
@@ -585,6 +611,13 @@ function Invoke-PhoneList([string]$Backend, [string]$Path) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppList $Path }
+    throw 'Неизвестный способ подключения'
+}
+
+function Invoke-PhoneSize([string]$Backend, [string]$Path) {
+    if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
+    if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
+    if ($Backend -eq 'app') { return Invoke-AppSize $Path }
     throw 'Неизвестный способ подключения'
 }
 
@@ -1457,6 +1490,9 @@ function Invoke-Dispatch([string]$Path, $Data) {
         '/api/app/paste' { return Invoke-AppPaste $Data }
         '/api/phone/list' {
             return Invoke-PhoneList ([string](Get-Prop $Data 'backend' '')) ([string](Get-Prop $Data 'path' '@root'))
+        }
+        '/api/phone/size' {
+            return Invoke-PhoneSize ([string](Get-Prop $Data 'backend' '')) ([string](Get-Prop $Data 'path' ''))
         }
         '/api/phone/mkdir' {
             return Invoke-PhoneMkdir ([string](Get-Prop $Data 'backend' '')) ([string](Get-Prop $Data 'path' '')) (Get-Prop $Data 'name' '')

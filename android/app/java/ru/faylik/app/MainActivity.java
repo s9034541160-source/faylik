@@ -505,6 +505,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String fmtBytes(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " Б";
+        }
+        double v = bytes;
+        String[] units = {"КБ", "МБ", "ГБ", "ТБ"};
+        int u = -1;
+        do {
+            v /= 1024.0;
+            u++;
+        } while (v >= 1024.0 && u < units.length - 1);
+        String pattern = v >= 100.0 ? "%.0f %s" : "%.1f %s";
+        return String.format(new java.util.Locale("ru", "RU"), pattern, v, units[u]);
+    }
+
     private void refreshState() {
         boolean access = ServerCore.hasStorageAccess(this);
         boolean serverOn = Prefs.serverEnabled(this);
@@ -543,7 +558,13 @@ public class MainActivity extends Activity {
                 if (i > 0) {
                     vb.append("; ");
                 }
-                vb.append(i == 0 ? "Внутренняя память" : "Карта памяти (" + vols[i].getName() + ")");
+                String label = i == 0 ? "Внутренняя память" : "Карта памяти (" + vols[i].getName() + ")";
+                long total = vols[i].getTotalSpace();
+                long free = vols[i].getUsableSpace();
+                if (total > 0) {
+                    label += " — свободно " + fmtBytes(free) + " из " + fmtBytes(total);
+                }
+                vb.append(label);
             }
             if (vols.length <= 1) {
                 vb.append(" · карта памяти не найдена");

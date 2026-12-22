@@ -326,10 +326,24 @@ try:
     roots = obj.get("entries", [])
     check("app list @root: два тома", obj.get("ok") is True and len(roots) == 2
           and roots[0]["name"] == "Внутренняя память" and roots[1]["name"] == "Карта памяти (phone_sd)", obj)
+    check("PS app list @root: свободное место проброшено",
+          all(isinstance(r.get("total"), int) and r.get("total", 0) > 0
+              and isinstance(r.get("free"), int) and 0 <= r.get("free", -1) <= r.get("total", 0) for r in roots), roots)
     vol1s = str(vol1.resolve())
     st, obj = api("/api/phone/list", {"backend": "app", "path": vol1s})
     names = [e["name"] for e in obj.get("entries", [])]
     check("app list: содержимое папки", obj.get("ok") is True and {"DCIM", "Download", "Заметки.txt"} <= set(names), names)
+    check("PS app list папки: total/free тома",
+          isinstance(obj.get("total"), int) and obj.get("total", 0) > 0 and isinstance(obj.get("free"), int), obj)
+    exp_size = sum(p.stat().st_size for p in vol1.rglob("*") if p.is_file())
+    exp_files = sum(1 for p in vol1.rglob("*") if p.is_file())
+    st, obj = api("/api/phone/size", {"backend": "app", "path": vol1s})
+    check("PS app size: размер, файлы, папки", obj.get("ok") is True and obj.get("size") == exp_size
+          and obj.get("files") == exp_files and obj.get("dirs", 0) >= 2, obj)
+    st, obj = api("/api/phone/size", {"backend": "app", "path": "@root"})
+    check("PS app size в @root -> ошибка", obj.get("ok") is False, obj)
+    st, obj = api("/api/phone/size", {"backend": "ftp", "path": "/"})
+    check("PS app size ftp -> ошибка", obj.get("ok") is False and "FTP" in obj.get("error", ""), obj)
     st, obj = api("/api/phone/list", {"backend": "ftp", "path": "/"})
     check("phone list ftp -> ошибка", obj.get("ok") is False and "FTP" in obj.get("error", ""), obj)
 

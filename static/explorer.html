@@ -1816,6 +1816,48 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
     $('#props-modal').hidden = false;
   }
 
+  function showFolderSize(entry) {
+    var r = state.right;
+    var body = $('#props-body');
+    body.textContent = '';
+    $('#props-title').textContent = 'Размер папки: ' + entry.name;
+    body.appendChild(el('div', 'k', 'Имя'));
+    body.appendChild(el('div', 'v', entry.name));
+    body.appendChild(el('div', 'k', 'Папка'));
+    body.appendChild(el('div', 'v', entry.path || '—'));
+    body.appendChild(el('div', 'k', 'Размер'));
+    body.appendChild(el('div', 'v', 'считаю…'));
+    $('#props-modal').hidden = false;
+    api('api/phone/size', { backend: r.backend, path: entry.path })
+      .then(function (data) {
+        var size = Number(data.size) || 0;
+        var files = Number(data.files) || 0;
+        var dirs = Number(data.dirs) || 0;
+        if ($('#props-modal').hidden) {
+          setStatus('Размер папки «' + entry.name + '»: ' + fmtSize(size) + ' · файлов: ' + files + ', папок: ' + dirs);
+          return;
+        }
+        body.textContent = '';
+        [
+          ['Имя', entry.name],
+          ['Папка', entry.path || '—'],
+          ['Размер', fmtSize(size) + ' (' + size.toLocaleString('ru-RU') + ' байт)'],
+          ['Файлов', String(files)],
+          ['Папок', String(dirs)]
+        ].forEach(function (row) {
+          body.appendChild(el('div', 'k', row[0]));
+          body.appendChild(el('div', 'v', String(row[1])));
+        });
+        setStatus('Размер папки «' + entry.name + '»: ' + fmtSize(size) + ' · файлов: ' + files + ', папок: ' + dirs);
+      })
+      .catch(function (e) {
+        body.textContent = '';
+        body.appendChild(el('div', 'k', 'Ошибка'));
+        body.appendChild(el('div', 'v', e.message));
+        setStatus(e.message, true);
+      });
+  }
+
   function closeProps() {
     var modal = $('#props-modal');
     if (modal) modal.hidden = true;
@@ -1901,6 +1943,9 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
         items.push({ label: 'Копировать путь', action: function () { copyPaths(sel); } });
         items.push({ label: 'Переименовать      F2', disabled: r.backend === 'mtp' || sel.length !== 1, action: function () { actRight('rename'); } });
         items.push({ label: 'Удалить      Del', danger: true, disabled: !sel.length, action: function () { actRight('delete'); } });
+        if (sel.length === 1 && entry.is_dir && r.backend !== 'mtp') {
+          items.push({ label: 'Размер папки', action: function () { showFolderSize(entry); } });
+        }
         items.push({ label: 'Свойства', action: function () { showProps('right', sel); } });
       }
     } else if (pane === 'left') {
