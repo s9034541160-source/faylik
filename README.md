@@ -1,332 +1,235 @@
-# faylik — файлы между компьютером и телефоном
+# faylik
 
-**faylik** — открытый (MIT) проводник между компьютером и Android‑телефоном по Wi‑Fi: два окна
-в браузере на ПК, приложение для телефона с QR‑кодом и браузерный режим, когда на компьютере
-разрешён только браузер. Без облака, аккаунтов и интернета — данные идут напрямую по локальной сети.
+**Minimalist file manager between your computer and Android phone over Wi‑Fi.**
 
-Готовый APK для телефона лежит в разделе **[Releases](../../releases/latest)** этого репозитория
-(`faylik.apk`). Положите его рядом с `explorer.py` — тогда страница QR‑кода сможет раздавать APK
-телефону. Исходники и сборка — в `android/` (раздел 3).
+[Русский](README.ru.md)
 
-Четыре инструмента в одной папке; проводник и перекидка написаны на стандартной библиотеке Python 3 —
-для них ничего устанавливать не нужно:
+`faylik` does one job — moving and managing files between a PC and an Android phone on the same
+local network — and does it with as little fuss as possible. No cloud, no accounts, no internet,
+no heavy frameworks. Two panes in a browser on the PC and one small app on the phone; or no app
+on the PC at all — just a browser.
 
-- **`faylik.bat`** — простая страница с QR‑кодом и общей папкой `Sync`.
-- **`explorer.bat`** — двухпанельный проводник (Python): слева файлы компьютера, справа память телефона. Для телефона есть три способа: **Приложение faylik (QR‑код, рекомендуется)**, Wi‑Fi FTP и USB MTP.
-- **`explorer-ps.bat`** — тот же проводник на встроенном PowerShell (без Python) — если на компьютере нельзя ставить Python; работает вкладка «Приложение» (см. раздел 4).
-- **`faylik.apk`** + `android/` — приложение для телефона `faylik` (исходники и сборка в `android/`). Умеет и **браузерный режим**: телефон сам отдаёт страницу с файлами — на компьютере нужен только браузер (см. раздел 2).
+> **Small by design. Capable where it matters.**
 
----
+## Why faylik
 
-## 1. Простая перекидка файлов (`faylik.bat`)
+- **Minimal footprint.** The desktop explorer is a single Python file that uses only the standard
+  library (or a single PowerShell script where Python is locked down). The Android app is about
+  280 KB: plain Java, no AndroidX, no Gradle — built with `javac` + `d8`.
+- **No cloud, no accounts.** Data goes directly over local Wi‑Fi; the internet is never involved.
+- **Browser‑only mode.** The phone can serve its own file manager page — a PC with nothing but a
+  browser can browse, download and upload files.
+- **Yet a full explorer.** Two panes, copy / move / paste, rename, delete, properties, hotkeys,
+  drag & drop, conflict choice, FTP and MTP, background server, SD card support.
+- **Asks before overwriting.** If a file with the same name already exists, faylik offers
+  **Copy** (keep both, the new one gets `(1)`), **Replace**, **Skip** or **Cancel** — no silent
+  renames.
+- **Fast.** `TCP_NODELAY`, keep‑alive connections, 256 KB / 1 MB buffers, up to 4 parallel file
+  transfers in the explorer and 3 in the browser.
 
-1. Дважды щёлкните `faylik.bat` (или выполните `python faylik.py` в этой папке).
-2. Откроется страница на компьютере с QR‑кодом.
-3. Наведите на QR‑код камеру телефона и откройте ссылку в браузере.
+## Installation
 
-Телефон и компьютер должны быть в одной сети Wi‑Fi (подойдёт и точка доступа с телефона).
-При первом запуске Windows может спросить про доступ к сети — разрешите для **частных сетей**.
+### Phone
 
-- **Телефон → компьютер:** на странице телефона нажмите «Отправить файлы на компьютер».
-- **Компьютер → телефон:** перетащите файлы на страницу компьютера (или «Добавить файлы») — они скопируются в папку `Sync` и появятся на телефоне.
-- **Из проводника:** просто положите файлы в папку `Sync` рядом со скриптом.
-- При совпадении имён новый файл сохраняется как `имя (1).ext`.
+1. Download `faylik.apk` from [Releases](../../releases/latest).
+2. Open it on the phone and allow installation from this source.
+3. Launch **faylik** and grant **All files access** (without it the PC cannot see `DCIM`,
+   `Download`, etc.).
 
-Своя папка: `faylik.bat "D:\Фото"`, порт: `--port 9000`, без открытия браузера: `faylik.py --no-open`.
+### Computer — pick what fits
 
----
+| Option | Requirements | Start |
+|---|---|---|
+| **Python explorer** (recommended) | Python 3.10+ on Windows 10/11 | `explorer.bat` or `python explorer.py` |
+| **PowerShell explorer** | Only built‑in Windows PowerShell 5.1 | `explorer-ps.bat` |
+| **Browser only** | Nothing to install | Open the phone's web‑mode address in any browser |
+| **Quick share** | Python 3.10+ | `faylik.bat` or `python faylik.py` — QR page + `Sync` folder |
 
-## 2. Проводник с двумя панелями (`explorer.bat`)
+Put `faylik.apk` next to `explorer.py` (or `explorer.ps1`) if you want the QR pairing page to serve
+the APK to the phone directly.
 
-Запустите `explorer.bat` — в браузере откроется страница проводника (только на этом компьютере,
-`http://127.0.0.1:8770/`). Для работы с телефоном Windows может спросить доступ к сети — разрешите
-Python для **частных сетей**.
+## Quick start
 
-**Левая панель — компьютер.** «Главная» с ярлыками (Этот компьютер, домашняя папка, рабочий стол,
-загрузки, документы…), любые диски и папки. Двойной щелчок открывает папку, «↑» и цепочка папок
-вверху — переход назад. Кнопки: «Новая папка», «Переименовать», «Удалить» (на Windows файлы
-попадают в корзину).
+1. Start `explorer.bat` on the PC — the explorer opens at `http://127.0.0.1:8770/` (this page is
+   available only from this computer). Allow Python access to **private networks** in the Windows
+   firewall when asked.
+2. On the right pane choose the **App** tab — a QR code appears.
+3. In the faylik app, tap **Scan QR code on the computer** and point the camera at the QR code.
+   In a couple of seconds the phone appears in the right pane: **Internal storage**, **SD card**.
+4. Select files or folders on either side and press **To phone →** / **← To computer**, use
+   Ctrl+C / Ctrl+X / Ctrl+V, or drag them to the other pane.
 
-**Правая панель — память телефона.** Три вкладки вверху:
+The phone and the PC must be on the same Wi‑Fi network (a phone hotspot works too). Pair once:
+the computer remembers the phone in `faylik-pairs.json` next to `explorer.py` and reconnects
+automatically — no QR code needed after restarts.
 
-### Приложение faylik — подключение по QR‑коду (рекомендуется)
+No app on the PC? In the faylik app turn on the server and open the **Web mode** address
+(`http://<phone‑ip>:<port>`) in the browser, then enter the 6‑digit code — see
+[Browser mode](#browser-mode-no-app-on-the-pc).
 
-Первый раз:
+## Features
 
-1. В проводнике справа выберите вкладку **«Приложение»** — появится QR‑код.
-2. Установите приложение на телефон, одним из способов:
-   - наведите на QR‑код **обычную камеру телефона** — откроется страница «faylik — подключение»
-     со ссылкой **«Скачать faylik (APK)»**; скачайте файл и установите (телефон спросит
-     разрешение на установку из этого источника);
-   - или скачайте `faylik.apk` из раздела Releases репозитория и перекиньте на телефон
-     через `faylik.bat` (QR‑страница) — либо положите APK рядом с `explorer.py`, тогда его
-     отдаст сама страница привязки.
-3. Откройте приложение **faylik** → «Разрешить доступ к памяти» → включите переключатель
-   «Разрешить доступ ко всем файлам» (без него компьютер не увидит папки `DCIM`, `Download` и т. д.).
-4. В приложении нажмите **«Сканировать QR на компьютере»** — откроется камера (разрешите доступ
-   к камере, если спросит). Наведите её на QR‑код с экрана — код считается автоматически, фотографировать
-   ничего не нужно. Через пару секунд в правой панели проводника появится телефон:
-   «Внутренняя память», «Карта памяти».
+### Two‑pane explorer
 
-Дальше пользуйтесь как обычным проводником: заходите в папки, выделяйте файлы и копируйте
-кнопками «На телефон →» / «← На компьютер» или перетаскиванием. Переименование и удаление
-на телефоне работают.
+- **Left pane — computer:** shortcuts, disks with free space, folders, new folder, rename, delete
+  (to the recycle bin on Windows), open, show in Explorer.
+- **Right pane — phone:** three connection modes — **App** (QR pairing, recommended),
+  **Wi‑Fi FTP**, **USB MTP**.
+- Copy, move, paste between panes and inside the phone; drag & drop; transfer progress; automatic
+  list refresh.
+- **Context menu** (right click): open, show in Explorer, copy, cut, paste, rename, delete,
+  properties, copy path, new folder, refresh, select all.
+- **Conflict dialog:** Copy / Replace / Skip / Cancel for any operation that would overwrite
+  existing files (PC ↔ phone, inside the PC, inside the phone, browser uploads). Replacing an
+  existing folder with a file is refused with a clear message.
+- **Hotkeys:** F2 rename, Delete delete, F5 / Ctrl+R refresh, Backspace up, Enter open,
+  Ctrl+A select all, Esc close menu.
+- **Properties:** name, folder, type, size, modified date, full path; totals for multi‑selection.
+- Sort by name / size / date (folders first), double click opens folders and files.
+- **Speed:** enlarged buffers, `TCP_NODELAY`, keep‑alive, parallel file transfers. A single large
+  file is limited by Wi‑Fi: 2.4 GHz usually gives 2–5 MB/s, 5 GHz is noticeably faster; a phone
+  hotspot works too. In the PowerShell version transfers are sequential (only the copy buffer is
+  enlarged).
 
-**Быстрое подключение и сохранённые пары:**
+### Phone app
 
-- Компьютер запоминает подключённые телефоны в файле `faylik-pairs.json` рядом с `explorer.py`
-  (до 10 пар: имя, адрес, токен). Телефон запоминает компьютер. Токен на телефоне теперь
-  постоянный, поэтому после перезапуска приложения или проводника QR‑код не нужен.
-- При запуске `explorer.bat` и при открытии вкладки «Приложение» проводник сам пытается
-  подключиться к последнему сохранённому телефону. Если он недоступен, под QR‑кодом появляется
-  блок **«Ранее подключённые»** — кнопки **«Подключиться»** и **«Забыть»**.
-- Когда сервер на телефоне включается или телефон меняет сеть Wi‑Fi, приложение само сообщает
-  компьютеру свой новый адрес (запрос `/api/app/hello` с постоянным токеном) — сохранённая пара
-  обновляется, и проводник подключается без QR‑кода.
-- Кнопка **«Отключить»** в проводнике разрывает текущее подключение (пара остаётся в списке).
-  Повторно подключиться — кнопкой «Подключиться» или новым QR‑кодом.
-- При совпадении имён на телефоне сохраняется копия `имя (1).ext`, на компьютере — тоже.
-- **Карта памяти:** в списке томов справа, кроме «Внутренней памяти», появится «Карта памяти (XXXX-XXXX)»,
-  если телефон её видит. На экране приложения внизу показано «Память телефона: …» — что именно найдено
-  (и «карта памяти не найдена», если её нет). Карта, вставленная после запуска приложения,
-  подхватывается при возврате в приложение или кнопкой «Обновить» в проводнике.
+- Server switch, **Run in background** (foreground notification with address, browser code and a
+  **Stop** button), Android 13+ notification permission and battery‑settings shortcuts.
+- **Settings:** phone name, port (1024–65535, default 8788, next free port if busy), **Forget
+  computer**, system app settings, battery settings.
+- **SD card:** volumes are detected via `StorageManager`, with diagnostics shown on screen.
+- **Diagnostics:** recent actions log and the last crash text, with refresh / clear buttons.
+- Permanent random token for the PC; one‑time QR pairing code valid for 15 minutes.
 
-**Режим только с браузером (на ПК ничего устанавливать не нужно):**
+### Web mode (no app on the PC)
 
-Если на компьютере заблокированы Python и сторонние программы, страницу с файлами отдаёт сам телефон:
-1. В приложении faylik включите сервер — на экране появится блок **«Веб‑режим (только браузер на ПК)»**
-   с адресом `http://<ip телефона>:<порт>` и кодом доступа из 6 цифр (адрес и код также видны
-   в уведомлении в шторке, если включён фоновый сервер).
-2. На компьютере откройте этот адрес в любом браузере (телефон и ПК — в одной сети Wi‑Fi или через
-   точку доступа телефона) и введите код доступа.
-3. В браузере открывается файловый менеджер памяти телефона: тома «Внутренняя память» и карта памяти,
-   папки, скачивание файлов, загрузка файлов с компьютера (кнопкой или перетаскиванием в список),
-   создание папок, переименование и удаление. Всё работает напрямую по Wi‑Fi, без установки программ на ПК.
-- Код доступа действует до перезапуска сервера на телефоне и показывает его текущее значение.
-  После 5 неверных попыток ввод кода блокируется на минуту. Вкладка браузера помнит вход до закрытия.
-- Корпоративные ограничения ПК (запрет внешних адресов, изоляция Wi‑Fi) могут мешать и здесь —
-  тогда поможет точка доступа на телефоне или PowerShell‑версия проводника (раздел 4).
+1. In the faylik app enable the server — the **Web mode** block shows `http://<phone‑ip>:<port>`
+   and a 6‑digit access code (also visible in the notification).
+2. Open that address in any browser on the PC (same Wi‑Fi or phone hotspot) and enter the code.
+3. Browse volumes and folders, download files, upload files (button or drag & drop), create
+   folders, rename and delete.
 
-**Экран приложения faylik:**
+The code is valid until the server restarts; 5 wrong attempts block input for one minute.
+Everything works directly over Wi‑Fi — nothing is installed on the PC.
 
-- Переключатель **«Сервер включён»** — полностью включает и выключает сервер на телефоне.
-- Переключатель **«Работать в фоне (уведомление)»** — сервер продолжает работать, когда приложение
-  свёрнуто или экран выключен: в шторке уведомление «faylik — сервер включён» с адресом, кодом
-  для браузера и кнопкой **«Остановить»**. Если переключатель выключен, сервер работает только пока
-  приложение открыто.
-  На Android 13+ приложение попросит разрешение на уведомления; на Realme/OPPO/OnePlus разрешите
-  также работу в фоне (Настройки → Батарея) — кнопки для этого есть в настройках приложения.
-- Кнопка **«Настройки»**: имя телефона в проводнике, порт сервера (1024–65535; по умолчанию 8788,
-  если занят — берётся следующий свободный), **«Забыть компьютер»**, кнопки **«Системные настройки
-  приложения»** и **«Настройки батареи»**. Изменение имени или порта перезапускает работающий сервер.
-- **Карта памяти:** тома ищутся через системный `StorageManager` (`getStorageVolumes`, `getDirectory`),
-  затем через `getExternalFilesDirs` и список `/storage`. Если карта не найдена, экран сам обновляется
-  и под строкой «Память телефона» показывает диагностику «Тома: SM:… EFD:… итог:…» — что именно
-  видит система (тома, состояние `mounted`, пути). Если там нет второго смонтированного тома —
-  телефон не видит карту (не вставлена, не смонтирована или отформатирована как внутренняя память).
-- Экран сам обновляется раз в секунду: статус сервера, адрес, блок «Веб‑режим», список томов —
-  сворачивать и открывать приложение заново не нужно.
-- **Диагностика** (внизу «Настроек»): журнал последних действий (запуск, служба, тома, порт, привязка)
-  и текст последней ошибки, если приложение закрылось со сбоем; кнопки «Обновить диагностику» и
-  «Очистить журнал и ошибку». При сбое на главном экране появляется красное предупреждение.
-  Текст можно выделить и скопировать (или показать с экрана).
-- Как это устроено: приложение поднимает на телефоне HTTP‑сервер (порт из настроек, по умолчанию 8788)
-  и защищает данные постоянным случайным токеном (хранится в настройках приложения); QR‑код содержит
-  адрес компьютера и одноразовый код привязки (действует 15 минут). Приложение отправляет компьютеру
-  свой адрес и токен, после чего проводник работает с памятью телефона напрямую по Wi‑Fi.
-  Для браузерного режима сервер отдаёт страницу `web.html` и принимает код доступа (6 цифр),
-  в обмен на который страница получает токен для запросов к файлам.
+### Quick share (`faylik.bat`)
 
-### Wi‑Fi · FTP
+- Double‑click `faylik.bat` (or run `python faylik.py`): a page with a QR code opens on the PC.
+- Scan it with the phone camera: phone → PC with "Send files to computer", PC → phone by dropping
+  files on the PC page — they land in the `Sync` folder and appear on the phone.
+- Duplicate names are saved as `name (1).ext`.
+- Custom folder / port: `faylik.bat "D:\Photos"`, `--port 9000`, `--no-open`.
 
-1. На телефоне включите FTP‑сервер (например, приложение **Primitive FTPd** с F‑Droid или встроенный
-   FTP в файловом менеджере, если он есть и работает).
-2. Вкладка «Wi‑Fi · FTP» → адрес, порт (обычно 2121), логин/пароль с экрана телефона → «Подключиться».
+### Wi‑Fi FTP and USB MTP
 
-### USB · MTP
+- **FTP:** start an FTP server on the phone (e.g. Primitive FTPd), open the **Wi‑Fi · FTP** tab,
+  enter address, port (usually 2121) and credentials, connect. Delete has no recycle bin.
+- **MTP:** connect a data cable, unlock the phone and choose "File transfer (MTP)" → **USB · MTP**
+  tab → **Find phone** → pick the storage. Rename is unavailable; Windows may ask to confirm
+  deletion.
 
-1. Подключите телефон кабелем (нужен кабель с линиями данных, не только зарядный), разблокируйте
-   экран и выберите на телефоне режим «Передача файлов» (MTP).
-2. Вкладка «USB · MTP» → «Найти телефон» → выберите накопитель.
+## How it works and security
 
-### Как копировать и работать с файлами
+- The desktop page and API are available only from this computer (`127.0.0.1`).
+- Over LAN only `/pair/<code>`, `/app.apk`, `/api/pair` (one‑time code required) and
+  `/api/app/hello` (permanent phone token required) are exposed.
+- The phone app runs an HTTP server protected by a permanent random token; QR pairing passes the
+  PC address and a one‑time code, the app sends its address and token to the PC.
+- Web mode serves `web.html` without data and exchanges the 6‑digit code for the token.
+- `faylik-pairs.json` stores paired phone tokens — do not share it (remove a pair with
+  **Forget** in the explorer). It is excluded from git.
 
-- Выделите файлы/папки в одной панели (клик, Ctrl+клик, Shift+клик, Ctrl+A — всё) и нажмите
-  **«На телефон →»** / **«← На компьютер»** либо перетащите в другую панель (можно на строку папки).
-- Папки копируются целиком. Внизу — ход передачи с процентами, после окончания списки обновляются.
-- **Скорость передачи:** буферы увеличены (телефон 256 КБ, ПК 1 МБ), включён `TCP_NODELAY`,
-  соединение с телефоном переиспользуется (keep-alive), файлы передаются параллельно (до 4 одновременно
-  в проводнике и до 3 при загрузке через браузер). Для одного большого файла предел — Wi‑Fi:
-  2.4 ГГц обычно даёт 2–5 МБ/с, 5 ГГц — заметно быстрее. Подойдёт и точка доступа телефона
-  (в её настройках выберите диапазон 5 ГГц, если он есть): компьютер подключается к ней по Wi‑Fi.
-  В PowerShell‑версии параллельных потоков нет — там только увеличен буфер копирования.
-- **Совпадение имён:** если файлы с такими же именами уже есть в папке назначения (на компьютере
-  или на телефоне, при копировании, перемещении, вставке и загрузке через браузер), проводник не
-  переименовывает их молча, а спрашивает: **«Копировать»** (сохранить оба, новый получит имя с «(1)»),
-  **«Заменить»** (перезаписать файлы в пункте назначения), **«Пропустить»** (не копировать совпадающие,
-  остальные копируются) или **«Отмена»**. Заменить существующую папку файлом нельзя — будет сообщение
-  об ошибке; при «Пропустить» исходники, выбранные для переноса, остаются на месте.
-- **Как в проводнике Windows:** правый клик по файлу, папке или пустому месту открывает меню
-  (Открыть, Показать в Проводнике, Копировать / Вырезать / Вставить, Переименовать, Удалить, Свойства,
-  Копировать путь, Создать папку, Обновить, Выделить всё).
-- **Копировать / вырезать / вставить** (Ctrl+C, Ctrl+X, Ctrl+V): работает внутри компьютера
-  (копирование и перемещение папок и файлов), между компьютером и телефоном (при «вырезать» исходник
-  удаляется после успешного копирования) и внутри памяти телефона на вкладке «Приложение»
-  (копирование и перемещение; на FTP и MTP — только через компьютер).
-- **Горячие клавиши:** F2 — переименовать, Delete — удалить, F5 (Ctrl+R) — обновить,
-  Backspace — на уровень вверх, Enter — открыть папку/файл, Ctrl+A — выделить всё, Esc — закрыть меню.
-- Двойной щелчок по файлу на компьютере открывает его в программе по умолчанию; по файлу на
-  телефоне — скачивает в открытую папку компьютера.
-- **Свойства** (правый клик → «Свойства»): имя, папка, тип, размер, дата изменения, полный путь;
-  для нескольких выделенных — количество и суммарный размер.
-- Клик по заголовку «Имя», «Размер» или «Дата» сортирует список (повторный клик — в обратную сторону),
-  папки всегда сверху. На странице «Этот компьютер» у дисков видно свободное место.
-- Двойной щелчок по папке — вход, «↑» и цепочка папок — переход назад.
+## Requirements
 
-### Что важно знать
+- **Phone:** Android 8.0+ (minSdk 26).
+- **Computer:** Windows 10/11. Python 3.10+ for `explorer.py` / `faylik.py`, or just built‑in
+  PowerShell 5.1 for `explorer.ps1`, or a modern browser for web mode.
+- **Network:** phone and PC on the same Wi‑Fi network or a phone hotspot.
 
-- **Приложение faylik** собрано и подписано (версия 1.0, minSdk 26, Android 8+; QR‑код считывается
-  камерой прямо в приложении, без фото; есть браузерный режим и диагностика). Запуск, фоновая
-  служба, экран и браузерный режим (вход по коду и список файлов) проверены автотестами и на
-  Android 14 (эмулятор и реальный телефон). Если что-то не сработает — откройте
-  «Настройки → Диагностика» и пришлите текст оттуда.
-- Файл `faylik-pairs.json` хранит токены подключённых телефонов — не пересылайте его посторонним
-  (удалить пару можно кнопкой «Забыть» в проводнике).
-- **FTP:** удаление без корзины, переименование есть; при совпадении имён — `имя (1).ext`.
-- **MTP:** при совпадении имён копирование останавливается с сообщением; переименование недоступно;
-  удаление Windows может попросить подтвердить; мелкие файлы идут медленнее, чем по Wi‑Fi.
-  iPhone по USB отдаёт только папку с фото (DCIM).
-- **Безопасность:** страница управления и API проводника доступны только с этого компьютера
-  (`127.0.0.1`). По локальной сети открыты только страница привязки `/pair/<код>`, файл `/app.apk`,
-  приём привязки `/api/pair` (нужен одноразовый код) и приём адреса от уже привязанного телефона
-  `/api/app/hello` (нужен постоянный токен, который есть только у привязанного телефона; чужие
-  запросы отклоняются). Сервер приложения на телефоне отдаёт страницу веб‑режима без данных и
-  принимает код доступа (6 цифр; после 5 неверных попыток — блокировка на минуту), а все операции
-  с файлами выполняет только по постоянному токену.
-
----
-
-## 3. Сборка APK faylik (необязательно)
-
-Готовый APK — `faylik.apk` в разделе **Releases**. Пересобрать из исходников:
+## Build the APK from source
 
 ```bat
 python android\build_apk.py
 ```
 
-Нужны JDK 17+ (`javac`, `keytool`, `jar` в PATH) и Android SDK (`platforms/android-35`,
-`build-tools/36.0.0` — подойдут и соседние версии; путь ищется в `ANDROID_HOME` или
-`%LOCALAPPDATA%\Android\Sdk`). Gradle не используется: `aapt2 → javac → d8 → zipalign → apksigner`.
-`d8` собирает в один `classes.dex` и классы приложения, и библиотеку ZXing; после сборки скрипт
-проверяет, что нужные классы (включая декодер QR) действительно попали в APK.
+Requires JDK 17+ (`javac`, `keytool`, `jar` in `PATH`) and Android SDK (`platforms/android-35`,
+`build-tools/36.0.0` — nearby versions work too; searched in `ANDROID_HOME` or
+`%LOCALAPPDATA%\Android\Sdk`). No Gradle: `aapt2 → javac → d8 → zipalign → apksigner`; the script
+checks that the required classes (including the ZXing QR decoder) are inside the APK.
 
-**Ключ подписи.** Приватный ключ в репозиторий не входит. Скрипт берёт его из
-`android/keystore.properties` (образец — `android/keystore.properties.example`, сам файл в `.gitignore`)
-или из переменных окружения `FAYLIK_KEYSTORE`, `FAYLIK_KS_ALIAS`, `FAYLIK_KS_PASS`. Если указанного
-keystore нет, `keytool` создаст новый ключ с этим алиасом и паролем. Для установки поверх
-релизного APK нужен тот же ключ, что использовался при сборке релиза; иначе сначала удалите
-старую версию приложения.
+**Signing key.** The private key is not in the repository. The script reads
+`android/keystore.properties` (copy `android/keystore.properties.example`; the real file is
+gitignored) or environment variables `FAYLIK_KEYSTORE`, `FAYLIK_KS_ALIAS`, `FAYLIK_KS_PASS`.
+If the keystore file does not exist, `keytool` creates one with this alias and password. To
+install over a release APK, sign with the same key; otherwise uninstall the previous version first.
 
-Исходники в `android/app/`:
+Sources in `android/app/`:
 
-- `java/ru/faylik/app/PhoneServer.java` — HTTP‑сервер памяти телефона (чистый Java, без Android API;
-  запускается и тестируется на ПК); отдаёт и веб‑страницу браузерного режима;
-- `assets/web.html` — страница браузерного режима (файловый менеджер памяти телефона для браузера ПК);
-- `java/ru/faylik/app/MainActivity.java` — экран приложения: разрешение доступа к памяти, переключатели
-  «Сервер включён» / «Работать в фоне», съёмка QR‑кода камерой и привязка к компьютеру;
-- `java/ru/faylik/app/SettingsActivity.java` — настройки: имя телефона, порт, забыть компьютер,
-  системные настройки приложения и батареи;
-- `java/ru/faylik/app/PhoneForegroundService.java` — фоновый сервер-служба с уведомлением и кнопкой
-  «Остановить», сообщает компьютеру адрес при смене сети;
-- `java/ru/faylik/app/ServerCore.java` — запуск/остановка сервера, тома памяти, Wi‑Fi IP, отправка
-  адреса компьютеру (`/api/app/hello`);
-- `java/ru/faylik/app/Prefs.java` — постоянные настройки (постоянный токен, имя, порт, сохранённый ПК);
-- `java/ru/faylik/app/Diag.java`, `FaylikApp.java` — журнал действий и перехват сбоев приложения
-  (файлы в приватной папке приложения, показываются в «Настройки → Диагностика»);
-- `AndroidManifest.xml`, `res/` — манифест, название, иконка, значки уведомления.
+- `java/ru/faylik/app/PhoneServer.java` — phone storage HTTP server (pure Java, no Android API;
+  runs and is tested on a PC); also serves the web‑mode page;
+- `assets/web.html` — web‑mode page (phone storage file manager for the PC browser);
+- `java/ru/faylik/app/MainActivity.java` — main screen: storage permission, server and
+  background switches, QR camera scanning and PC pairing;
+- `java/ru/faylik/app/SettingsActivity.java` — phone name, port, forget computer, system and
+  battery settings;
+- `java/ru/faylik/app/PhoneForegroundService.java` — foreground server service with notification
+  and Stop button; reports the phone address to the PC when the network changes;
+- `java/ru/faylik/app/ServerCore.java` — server start/stop, storage volumes, Wi‑Fi IP, `/api/app/hello`;
+- `java/ru/faylik/app/Prefs.java` — persistent settings (token, name, port, saved PC);
+- `java/ru/faylik/app/Diag.java`, `FaylikApp.java` — action log and crash capture;
+- `AndroidManifest.xml`, `res/` — manifest, name, icons.
 
-Библиотека QR‑декодера — `android/libs/zxing-core-3.5.3.jar` (ZXing, Apache License 2.0, Maven Central).
+QR decoder library: `android/libs/zxing-core-3.5.3.jar` (ZXing, Apache License 2.0).
 
----
+## Tests
 
-## 4. PowerShell‑версия проводника (если Python заблокирован)
-
-Запустите **`explorer-ps.bat`** (или `powershell -NoProfile -ExecutionPolicy Bypass -File explorer.ps1`).
-Нужен только встроенный в Windows **PowerShell 5.1** — без Python, без сторонних exe и без прав
-администратора. Страница и интерфейс те же (`static/explorer.html`), протокол с приложением тот же:
-QR‑код, сохранённые пары `faylik-pairs.json` (общий формат с Python‑версией), `/api/app/hello`,
-авто‑подключение к последнему сохранённому телефону без QR‑кода.
-
-Что работает: левая панель — файлы компьютера (ярлыки, диски со свободным местом, список, создание
-папок, переименование, удаление в корзину, копирование/перемещение, «Открыть», «Показать в Проводнике»);
-правая панель, вкладка **«Приложение»** — телефон (список томов и папок, создание/переименование/удаление,
-копирование/перемещение внутри телефона, загрузка на телефон и скачивание с него, «вырезать»).
-Параметры: `-Port 9000`, `-NoOpen`.
-
-Ограничения PowerShell‑версии:
-- вкладки **FTP** и **USB (MTP)** не поддерживаются — покажут сообщение; работает только «Приложение»;
-- передачи выполняются синхронно: полоса прогресса не двигается, но по окончании списки обновляются;
-  во время большой передачи остальные запросы ждут;
-- окно PowerShell должно оставаться открытым;
-- если корпоративная политика запрещает запуск `.ps1` (AppLocker, Constrained Language Mode),
-  версия не запустится — тогда остаётся браузерный режим APK.
-
----
-
-## Что внутри
-
-- `faylik.py`, `static/pc.html`, `static/phone.html` — перекидка файлов через QR‑код и папку `Sync`.
-- `explorer.py`, `static/explorer.html`, `mtp_bridge.ps1` — двухпанельный проводник на Python:
-  компьютер, приложение faylik, FTP‑клиент, MTP через проводник Windows; сохранённые пары —
-  `faylik-pairs.json` (создаётся после первой привязки телефона).
-- `explorer.ps1`, `explorer-ps.bat` — тот же проводник на встроенном PowerShell (без Python):
-  локальные файлы и телефон через приложение.
-- `faylik.apk` — приложение для телефона (скачивается из Releases или собирается из `android/`);
-  `android/` — исходники и скрипт сборки (включая `assets/web.html` — страницу браузерного режима).
-- `static/qrcode.js` — генератор QR‑кодов [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
-  Кадзухико Арасе (MIT), взят готовым с GitHub.
-- `tests/` — автотесты (см. раздел «Тесты»).
-- `Sync/` — папка синхронизации по умолчанию (создаётся при первом запуске `faylik.bat`).
-- `LICENSE` — лицензия MIT.
-
----
-
-## Тесты
-
-Автотесты лежат в `tests/` и рассчитаны на Windows (проверяются сервер приложения на Java,
-бэкенд проводника на Python, PowerShell‑версия, веб‑ и JS‑часть). Нужны Python 3.10+, JDK 17+
-(`javac`, `java`), Node.js для проверки JS и PowerShell 5.1 для PS‑версии; для FTP‑теста —
-`pip install pyftpdlib`. Тесты создают временные папки во временном каталоге системы и не трогают
-рабочие файлы.
+Automated tests live in `tests/` and target Windows (Java phone server, Python explorer backend,
+PowerShell version, web and JS parts). They need Python 3.10+, JDK 17+ (`javac`, `java`), Node.js
+for the JS check, PowerShell 5.1 for the PS version and `pip install pyftpdlib` for the FTP test.
+Tests create temporary folders in the system temp directory and never touch working files.
 
 ```bat
-python tests\phone_server_test.py     :: сервер приложения (PhoneServer.java), 67 проверок
-python tests\app_backend_test.py      :: проводник Python + приложение, 117 проверок
-python tests\explorer_test.py         :: проводник Python + FTP, 73 проверки
-python tests\ps_backend_test.py       :: PowerShell‑версия, 93 проверки
-python tests\test_faylik.py           :: простая перекидка faylik.py, 40 проверок
-python tests\check_explorer_js.py     :: синтаксис JS в explorer.html (нужен Node.js)
-python tests\dex_check.py faylik.apk  :: классы в classes.dex (если APK собран)
+python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 67 checks
+python tests\app_backend_test.py      :: Python explorer + app, 117 checks
+python tests\explorer_test.py         :: Python explorer + FTP, 73 checks
+python tests\ps_backend_test.py       :: PowerShell explorer, 93 checks
+python tests\test_faylik.py           :: quick share faylik.py, 40 checks
+python tests\check_explorer_js.py     :: JS syntax in explorer.html (needs Node.js)
+python tests\dex_check.py faylik.apk  :: classes in classes.dex (if the APK is built)
 ```
 
-Проверки, которым нужен `faylik.apk` рядом с `explorer.py` (выдача APK и страница привязки),
-выполняются, только если файл есть; иначе они пропускаются с пометкой `SKIP`.
+Checks that need `faylik.apk` next to `explorer.py` (serving the APK and the pairing page) run
+only when the file exists; otherwise they are skipped with `SKIP`.
 
----
+## Project structure
 
-## Лицензия
+- `faylik.py`, `static/pc.html`, `static/phone.html` — quick share over QR code and `Sync` folder.
+- `explorer.py`, `static/explorer.html`, `mtp_bridge.ps1` — two‑pane Python explorer: computer,
+  faylik app, FTP client, MTP via Windows Explorer; saved pairs — `faylik-pairs.json`
+  (created after the first pairing).
+- `explorer.ps1`, `explorer-ps.bat` — the same explorer on built‑in PowerShell (no Python):
+  local files and the phone via the app.
+- `android/` — phone app sources, `assets/web.html` (web mode), `build_apk.py`.
+- `static/qrcode.js` — QR generator [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
+  by Kazuhiko Arase (MIT).
+- `tests/` — automated tests.
+- `LICENSE` — MIT.
 
-[MIT](LICENSE). Проект использует `static/qrcode.js` (qrcode-generator, MIT) и
-`android/libs/zxing-core-3.5.3.jar` (ZXing, Apache License 2.0) — их лицензии сохраняются.
+## Troubleshooting
 
-## Если телефон не открывает адрес (для `faylik.bat`)
+- **The phone does not open the address (quick share):** make sure the phone is on the same Wi‑Fi
+  network; allow Python access to private networks in Windows Firewall; if the PC has several
+  network addresses (VPN, virtual adapters), pick another address in the drop‑down under the QR
+  code.
+- **Corporate restrictions:** locked‑down PCs may block local servers or isolate Wi‑Fi — a phone
+  hotspot, the PowerShell version or the browser‑only web mode usually help.
+- **Phone app:** if something fails, open **Settings → Diagnostics** and send the text from there.
 
-- Убедитесь, что телефон подключён к той же Wi‑Fi‑сети, что и компьютер.
-- Разрешите Python доступ в сеть для частных сетей в брандмауэре Windows
-  («Параметры → Сеть и Интернет → Брандмауэр Защитника Windows → Разрешить работу с приложением»).
-- Если у компьютера несколько сетевых адресов (VPN, виртуальные адаптеры), выберите другой
-  адрес в выпадающем списке под QR‑кодом.
+Looking for pure send‑and‑receive without a PC server? [LocalSend](https://github.com/localsend/localsend)
+is a great open‑source option — it needs apps on both devices and does not browse phone folders
+in a desktop file manager.
 
-Если нужна передача без компьютера‑сервера, похожую задачу решает открытый
-[LocalSend](https://github.com/localsend/localsend) — но ему нужны приложения на обоих устройствах,
-и он не показывает папки телефона в проводнике.
+## License
+
+[MIT](LICENSE). Third‑party: `static/qrcode.js` (qrcode-generator, MIT) and
+`android/libs/zxing-core-3.5.3.jar` (ZXing, Apache License 2.0) keep their own licenses.
