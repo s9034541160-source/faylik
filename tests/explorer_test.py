@@ -1,5 +1,6 @@
 import http.client
 import inspect
+import io
 import json
 import os
 import re
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+import zipfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
@@ -59,10 +62,11 @@ proc = subprocess.Popen(
     [sys.executable, str(APP / "explorer.py"), "--port", str(PORT), "--no-open"],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=expl_env,
 )
+proc2 = None
 
 
-def get(path, host_header=None):
-    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=20)
+def get_at(port, path, host_header=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     headers = {}
     if host_header:
         headers["Host"] = host_header
@@ -71,6 +75,10 @@ def get(path, host_header=None):
     data = resp.read()
     conn.close()
     return resp.status, data
+
+
+def get(path, host_header=None):
+    return get_at(PORT, path, host_header)
 
 
 TOKEN = None
@@ -290,6 +298,207 @@ try:
     st2, obj2 = api("/api/nope", {})
     check("неизвестный API -> ошибка", obj2.get("ok") is False, obj2)
 
+    # --- общий доступ к компьютеру (веб‑режим /w и API как у телефона)
+    st, obj = api("/api/share/status", {})
+    check("share status до включения", obj.get("ok") is True and obj.get("enabled") is False and obj.get("code") == "", obj)
+    st, data = get("/w")
+    check("share /w выключен -> 404", st == 404, st)
+    st, obj = api("/api/share/start", {})
+    share_code = str(obj.get("code") or "")
+    check("share start: код 6 цифр и адреса", obj.get("ok") is True and obj.get("enabled") is True
+          and bool(re.fullmatch(r"\d{6}", share_code)) and isinstance(obj.get("urls"), list), obj)
+    st, obj2 = api("/api/share/start", {})
+    check("share start повторно: тот же код", obj2.get("code") == share_code, (share_code, obj2.get("code")))
+
+    def share_req(method, path, params=None, body=None, token=None, headers=None, port=None):
+        items = list(params or [])
+        if token is not None:
+            items.append(("token", token))
+        q = urllib.parse.urlencode(items)
+        conn = http.client.HTTPConnection("127.0.0.1", port or PORT, timeout=30)
+        hdrs = dict(headers or {})
+        if body is not None:
+            hdrs["Content-Length"] = str(len(body))
+        conn.request(method, path + ("?" + q if q else ""), body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        hd = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        return resp.status, hd, data
+
+    def share_json(method, path, params=None, body=None, token=None, headers=None, port=None):
+        st_, hd_, data_ = share_req(method, path, params, body, token, headers, port)
+        try:
+            return st_, json.loads(data_.decode("utf-8"))
+        except Exception:
+            return st_, {"raw": data_[:200]}
+
+    st, _, data = share_req("POST", "/api/web/auth", [("code", "000000")])
+    check("share auth неверный код -> 403", st == 403, st)
+    st, _, data = share_req("POST", "/api/web/auth", [("code", share_code)])
+    aobj = json.loads(data.decode("utf-8"))
+    SHARE_TOKEN = str(aobj.get("token") or "")
+    check("share auth верный код -> токен и имя", st == 200 and aobj.get("ok") is True and bool(SHARE_TOKEN) and bool(aobj.get("name")), aobj)
+    st, hd, data = share_req("GET", "/w")
+    check("share /w отдаёт HTML‑эксплорер", st == 200 and b'id="sel-bar"' in data and b"faylik" in data, st)
+    st, obj = share_json("GET", "/api/info", token=SHARE_TOKEN)
+    check("share info", obj.get("ok") is True and bool(obj.get("name")) and obj.get("root") == "@root", obj)
+    st, obj = share_json("GET", "/api/list", [("path", "@root")], token="wrong")
+    check("share list неверный токен -> 403", st == 403, st)
+    st, obj = share_json("GET", "/api/list", [("path", "@root")], token=SHARE_TOKEN)
+    rnames_share = [e.get("name") for e in obj.get("entries", [])]
+    check("share list @root: диски и домашняя папка", obj.get("ok") is True and "Домашняя папка" in rnames_share
+          and len(obj.get("entries", [])) >= 2
+          and all(e.get("is_dir") is True for e in obj["entries"]), obj)
+
+    share_dir = TMP / "share_ops"
+    (share_dir / "Вложенная").mkdir(parents=True)
+    (share_dir / "a.txt").write_text("A", encoding="utf-8")
+    (share_dir / "Вложенная" / "b.bin").write_bytes(b"B" * 100)
+    st, obj = share_json("GET", "/api/list", [("path", str(share_dir))], token=SHARE_TOKEN)
+    snames = [e["name"] for e in obj.get("entries", [])]
+    check("share list папки: содержимое и объём тома", obj.get("ok") is True and "a.txt" in snames and "Вложенная" in snames
+          and isinstance(obj.get("total"), int) and obj.get("total", 0) > 0 and isinstance(obj.get("free"), int), obj)
+    st, obj = share_json("GET", "/api/size", [("path", str(share_dir))], token=SHARE_TOKEN)
+    check("share size папки", obj.get("ok") is True and obj.get("size") == 101 and obj.get("files") == 2 and obj.get("dirs") == 1, obj)
+    st, obj = share_json("POST", "/api/mkdir", [("path", str(share_dir)), ("name", "Новая")], token=SHARE_TOKEN)
+    check("share mkdir", obj.get("ok") is True and (share_dir / "Новая").is_dir(), obj)
+    st, obj = share_json("POST", "/api/mkdir", [("path", str(share_dir)), ("name", "Новая")], token=SHARE_TOKEN)
+    check("share mkdir дубликат -> ошибка", st == 400 and "Уже существует" in obj.get("error", ""), obj)
+    up_body = b"hello from browser"
+    st, hd, data = share_req("POST", "/api/upload", [("path", str(share_dir)), ("name", "загрузка.txt")], body=up_body, token=SHARE_TOKEN)
+    uobj = json.loads(data.decode("utf-8"))
+    check("share upload: файл и ответ", st == 200 and uobj.get("ok") is True and uobj.get("name") == "загрузка.txt"
+          and (share_dir / "загрузка.txt").read_bytes() == up_body, uobj)
+    st, hd, data = share_req("POST", "/api/upload", [("path", str(share_dir)), ("name", "загрузка.txt")], body=b"second", token=SHARE_TOKEN)
+    uobj = json.loads(data.decode("utf-8"))
+    check("share upload дубликат -> (1)", uobj.get("ok") is True and uobj.get("name") == "загрузка (1).txt"
+          and (share_dir / "загрузка (1).txt").read_bytes() == b"second", uobj)
+    st, hd, data = share_req("POST", "/api/upload", [("path", str(share_dir)), ("name", "загрузка.txt"), ("overwrite", "1")], body=b"new!", token=SHARE_TOKEN)
+    uobj = json.loads(data.decode("utf-8"))
+    check("share upload overwrite", uobj.get("ok") is True and uobj.get("name") == "загрузка.txt"
+          and (share_dir / "загрузка.txt").read_bytes() == b"new!", uobj)
+    st, hd, data = share_req("GET", "/api/file", [("path", str(share_dir / "a.txt"))], token=SHARE_TOKEN)
+    check("share скачивание файла", st == 200 and data == b"A" and "attachment" in hd.get("content-disposition", ""), (st, hd))
+    st, obj = share_json("POST", "/api/rename", [("path", str(share_dir / "a.txt")), ("new_name", "a2.txt")], token=SHARE_TOKEN)
+    check("share rename", obj.get("ok") is True and (share_dir / "a2.txt").is_file() and not (share_dir / "a.txt").exists(), obj)
+    st, obj = share_json("POST", "/api/copy", [("path", str(share_dir / "a2.txt")), ("dest_dir", str(share_dir / "Вложенная"))], token=SHARE_TOKEN)
+    check("share copy", obj.get("ok") is True and obj.get("processed") == 1 and (share_dir / "Вложенная" / "a2.txt").read_text(encoding="utf-8") == "A", obj)
+    st, obj = share_json("POST", "/api/move", [("path", str(share_dir / "Вложенная" / "a2.txt")), ("dest_dir", str(share_dir))], token=SHARE_TOKEN)
+    check("share move дубликат -> (1)", obj.get("ok") is True and obj.get("processed") == 1
+          and (share_dir / "a2 (1).txt").read_text(encoding="utf-8") == "A"
+          and not (share_dir / "Вложенная" / "a2.txt").exists(), obj)
+    st, obj = share_json("POST", "/api/copy", [("path", str(share_dir / "Вложенная")), ("dest_dir", str(share_dir / "Вложенная"))], token=SHARE_TOKEN)
+    check("share copy папки внутрь себя -> ошибка", st == 400 and obj.get("ok") is False, obj)
+    st, obj = share_json("POST", "/api/delete", [("path", str(share_dir / "загрузка (1).txt"))], token=SHARE_TOKEN)
+    check("share delete", obj.get("ok") is True and not (share_dir / "загрузка (1).txt").exists(), obj)
+    st, obj = share_json("POST", "/api/delete", [("path", "C:\\")], token=SHARE_TOKEN)
+    check("share delete корня диска -> ошибка", st == 400 and obj.get("ok") is False, obj)
+    st, hd, data = share_req("GET", "/api/zip", [("path", str(share_dir)), ("name", "архив.zip")], token=SHARE_TOKEN)
+    check("share zip: ответ application/zip и Connection: close", st == 200 and hd.get("content-type") == "application/zip" and hd.get("connection", "").lower() == "close", (st, hd))
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    znames = zf.namelist()
+    check("share zip: файлы и папки", "share_ops/" in znames and "share_ops/a2.txt" in znames
+          and "share_ops/Вложенная/b.bin" in znames and zf.read("share_ops/a2.txt") == b"A" and zf.read("share_ops/Вложенная/b.bin") == b"B" * 100, znames)
+    st, obj = share_json("GET", "/api/zip", [("path", "\\\\faylik-no-such-host\\share\\x")], token=SHARE_TOKEN)
+    check("share путь вне доступа -> ошибка", st == 400 and obj.get("ok") is False, obj)
+    st, obj = api("/api/share/stop", {})
+    check("share stop", obj.get("ok") is True and obj.get("enabled") is False, obj)
+    st, data = get("/w")
+    check("share /w после остановки -> 404", st == 404, st)
+    st, obj = share_json("GET", "/api/list", [("path", "@root")], token=SHARE_TOKEN)
+    check("share list после остановки -> 403", st == 403, obj)
+
+    # --- вкладка «Другой ПК»: подключение к проводнику на втором компьютере
+    PORT2 = 18771
+    env2 = dict(os.environ)
+    env2["FAYLIK_PAIRS_FILE"] = str(TMP / ("pairs-net-test-%d.json" % os.getpid()))
+    proc2 = subprocess.Popen(
+        [sys.executable, str(APP / "explorer.py"), "--port", str(PORT2), "--no-open"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env2,
+    )
+    page2 = ""
+    deadline2 = time.time() + 15
+    while time.time() < deadline2:
+        try:
+            st2, data2 = get_at(PORT2, "/")
+            if st2 == 200:
+                page2 = data2.decode("utf-8")
+                break
+        except OSError:
+            time.sleep(0.2)
+    m2 = re.search(r'var TOKEN = "([^"]+)";', page2)
+    TOKEN2 = m2.group(1) if m2 else ""
+    check("второй explorer запустился (другой ПК)", bool(TOKEN2))
+
+    def api_at(port, path, payload=None, token=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        headers = {"Content-Type": "application/json", "X-Token": TOKEN2 if token is None else token}
+        body = json.dumps(payload if payload is not None else {}, ensure_ascii=False).encode("utf-8")
+        conn.request("POST", path, body=body, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        try:
+            return resp.status, json.loads(data)
+        except Exception:
+            return resp.status, {"raw": data[:200]}
+
+    st, obj = api_at(PORT2, "/api/share/start", {})
+    code2 = str(obj.get("code") or "")
+    check("второй ПК: доступ включён", obj.get("ok") is True and obj.get("enabled") is True and bool(re.fullmatch(r"\d{6}", code2)), obj)
+    st, obj = api("/api/net/status", {})
+    check("net status до подключения", obj.get("ok") is True and obj.get("connected") is False, obj)
+    st, obj = api("/api/net/connect", {"url": "http://127.0.0.1:%d/w" % PORT2, "code": "000000"})
+    check("net connect неверный код -> ошибка", obj.get("ok") is False, obj)
+    st, obj = api("/api/net/connect", {"url": "127.0.0.1:%d" % PORT2, "code": code2})
+    check("net connect: URL без схемы и /w", obj.get("ok") is True and bool(obj.get("name")) and obj.get("port") == PORT2, obj)
+    st, obj = api("/api/net/status", {})
+    check("net status после подключения", obj.get("ok") is True and obj.get("connected") is True and obj.get("port") == PORT2, obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    net_roots = [e["name"] for e in obj.get("entries", [])]
+    check("net list @root: диски и домашняя папка", obj.get("ok") is True and "Домашняя папка" in net_roots and len(net_roots) >= 2, net_roots)
+    net_dir = TMP / "net_ops"
+    net_dir.mkdir()
+    (net_dir / "one.txt").write_text("one", encoding="utf-8")
+    st, obj = api("/api/phone/list", {"backend": "net", "path": str(net_dir)})
+    check("net list папки", obj.get("ok") is True and any(e["name"] == "one.txt" for e in obj.get("entries", [])), obj)
+    st, obj = api("/api/phone/mkdir", {"backend": "net", "path": str(net_dir), "name": "С сетевого ПК"})
+    check("net mkdir", obj.get("ok") is True and (net_dir / "С сетевого ПК").is_dir(), obj)
+    (net_dir / "two.txt").write_text("two", encoding="utf-8")
+    st, obj = api("/api/phone/rename", {"backend": "net", "path": str(net_dir / "two.txt"), "new_name": "two2.txt"})
+    check("net rename", obj.get("ok") is True and (net_dir / "two2.txt").is_file(), obj)
+    st, obj = api("/api/phone/size", {"backend": "net", "path": str(net_dir)})
+    check("net size", obj.get("ok") is True and obj.get("files") == 2 and obj.get("size") == 6, obj)
+    st, obj = api("/api/app/paste", {"backend": "net", "op": "copy", "items": [str(net_dir / "one.txt")], "dest": str(net_dir / "С сетевого ПК")})
+    check("net paste copy", obj.get("ok") is True and obj.get("processed") == 1 and (net_dir / "С сетевого ПК" / "one.txt").read_text(encoding="utf-8") == "one", obj)
+    send_src = TMP / "net_send"
+    (send_src / "вложенная").mkdir(parents=True)
+    (send_src / "файл.txt").write_bytes(b"net file")
+    (send_src / "вложенная" / "deep.bin").write_bytes(os.urandom(2000))
+    net_dest = net_dir / "Приём"
+    net_dest.mkdir()
+    st, obj = api("/api/transfer", {"op": "to_phone", "backend": "net", "items": [str(send_src / "файл.txt"), str(send_src / "вложенная")], "dest": str(net_dest)})
+    check("net transfer to_phone старт", obj.get("ok") is True and obj.get("job"), obj)
+    job = wait_job(obj["job"])
+    check("net transfer to_phone файлы на месте", job["state"] == "done" and (net_dest / "файл.txt").read_bytes() == b"net file"
+          and (net_dest / "вложенная" / "deep.bin").is_file(), job)
+    dl_net = TMP / "net_dl"
+    dl_net.mkdir()
+    st, obj = api("/api/transfer", {"op": "to_pc", "backend": "net", "items": [
+        {"name": "файл.txt", "path": str(net_dest / "файл.txt"), "is_dir": False, "size": 8},
+        {"name": "вложенная", "path": str(net_dest / "вложенная"), "is_dir": True, "size": 0},
+    ], "dest": str(dl_net)})
+    job = wait_job(obj["job"])
+    check("net transfer to_pc файлы на месте", job["state"] == "done" and (dl_net / "файл.txt").read_bytes() == b"net file"
+          and (dl_net / "вложенная" / "deep.bin").is_file(), job)
+    st, obj = api("/api/phone/delete", {"backend": "net", "path": str(net_dir), "names": ["С сетевого ПК"]})
+    check("net delete", obj.get("ok") is True and not (net_dir / "С сетевого ПК").exists(), obj)
+    st, obj = api("/api/net/disconnect", {})
+    check("net disconnect", obj.get("ok") is True, obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    check("net list после отключения -> ошибка", obj.get("ok") is False and "не подключён" in obj.get("error", "").lower(), obj)
+
     # --- юнит-тесты парсера листингов FTP и имён
     p = ex.parse_list_line("-rw-r--r--   1 user group     1234 Jan 15 10:30 my file.txt")
     check("parse LIST unix файл", p and p["name"] == "my file.txt" and p["size"] == 1234 and p["is_dir"] is False, p)
@@ -322,6 +531,15 @@ finally:
     except subprocess.TimeoutExpired:
         proc.kill()
         out, _ = proc.communicate()
+    if proc2 is not None:
+        try:
+            proc2.terminate()
+            proc2.communicate(timeout=5)
+        except Exception:
+            try:
+                proc2.kill()
+            except Exception:
+                pass
     try:
         ftp_server.close_all()
     except Exception:

@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
@@ -566,6 +568,140 @@ try:
           and len(obj.get("pairs") or []) == 1, obj)
     st, obj = api("/api/app/connect", {}, token=TOKEN2, port=PORT2)
     check("connect без id подключает последнюю пару", obj.get("ok") is True and obj.get("paired") is True, obj)
+
+    # --- общий доступ к компьютеру (веб‑режим /w)
+    def share_req(method, path, params=None, body=None, token=None, port=None):
+        items = list(params or [])
+        if token is not None:
+            items.append(("token", token))
+        q = urllib.parse.urlencode(items)
+        conn = http.client.HTTPConnection("127.0.0.1", port or PORT, timeout=30)
+        hdrs = {}
+        if body is not None:
+            hdrs["Content-Length"] = str(len(body))
+        conn.request(method, path + ("?" + q if q else ""), body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        hd = {k.lower(): v for k, v in resp.getheaders()}
+        conn.close()
+        return resp.status, hd, data
+
+    def share_json(method, path, params=None, body=None, token=None, port=None):
+        st_, hd_, data_ = share_req(method, path, params, body, token, port)
+        try:
+            return st_, json.loads(data_.decode("utf-8"))
+        except Exception:
+            return st_, {"raw": data_[:200]}
+
+    st, obj = api("/api/share/status", {})
+    check("PS share status до включения", obj.get("ok") is True and obj.get("enabled") is False and obj.get("code") == "", obj)
+    st, _, _ = req("GET", "127.0.0.1", PORT, "/w")
+    check("PS share /w выключен -> 404", st == 404, st)
+    st, obj = api("/api/share/start", {})
+    share_code = str(obj.get("code") or "")
+    check("PS share start: код и адреса", obj.get("ok") is True and obj.get("enabled") is True
+          and bool(re.fullmatch(r"\d{6}", share_code)) and isinstance(obj.get("urls"), list), obj)
+    st, _, data = share_req("POST", "/api/web/auth", [("code", "000000")])
+    check("PS share auth неверный код -> 403", st == 403, st)
+    st, _, data = share_req("POST", "/api/web/auth", [("code", share_code)])
+    aobj = json.loads(data.decode("utf-8"))
+    SHARE_TOKEN = str(aobj.get("token") or "")
+    check("PS share auth верный код -> токен", st == 200 and aobj.get("ok") is True and bool(SHARE_TOKEN) and bool(aobj.get("name")), aobj)
+    st, hd, data = share_req("GET", "/w")
+    check("PS share /w отдаёт HTML‑эксплорер", st == 200 and b'id="sel-bar"' in data and b"faylik" in data, st)
+    st, obj = share_json("GET", "/api/info", token=SHARE_TOKEN)
+    check("PS share info", obj.get("ok") is True and bool(obj.get("name")) and obj.get("root") == "@root", obj)
+    st, obj = share_json("GET", "/api/list", [("path", "@root")], token="wrong")
+    check("PS share list неверный токен -> 403", st == 403, st)
+    st, obj = share_json("GET", "/api/list", [("path", "@root")], token=SHARE_TOKEN)
+    rnames = [e.get("name") for e in obj.get("entries", [])]
+    check("PS share list @root: диски и домашняя папка", obj.get("ok") is True and "Домашняя папка" in rnames
+          and len(obj.get("entries", [])) >= 2, obj)
+    ps_share_dir = TMP / "ps_share_ops"
+    (ps_share_dir / "Вложенная").mkdir(parents=True)
+    (ps_share_dir / "a.txt").write_text("A", encoding="utf-8")
+    (ps_share_dir / "Вложенная" / "b.bin").write_bytes(b"B" * 100)
+    st, obj = share_json("GET", "/api/list", [("path", str(ps_share_dir))], token=SHARE_TOKEN)
+    snames = [e["name"] for e in obj.get("entries", [])]
+    check("PS share list папки", obj.get("ok") is True and "a.txt" in snames and "Вложенная" in snames
+          and isinstance(obj.get("total"), int) and obj.get("total", 0) > 0, obj)
+    st, obj = share_json("GET", "/api/size", [("path", str(ps_share_dir))], token=SHARE_TOKEN)
+    check("PS share size", obj.get("ok") is True and obj.get("size") == 101 and obj.get("files") == 2 and obj.get("dirs") == 1, obj)
+    st, obj = share_json("POST", "/api/mkdir", [("path", str(ps_share_dir)), ("name", "Новая")], token=SHARE_TOKEN)
+    check("PS share mkdir", obj.get("ok") is True and (ps_share_dir / "Новая").is_dir(), obj)
+    st, hd, data = share_req("POST", "/api/upload", [("path", str(ps_share_dir)), ("name", "загрузка.txt")], body=b"hello ps", token=SHARE_TOKEN)
+    uobj = json.loads(data.decode("utf-8"))
+    check("PS share upload", st == 200 and uobj.get("ok") is True and (ps_share_dir / "загрузка.txt").read_bytes() == b"hello ps", uobj)
+    st, hd, data = share_req("GET", "/api/file", [("path", str(ps_share_dir / "a.txt"))], token=SHARE_TOKEN)
+    check("PS share скачивание файла", st == 200 and data == b"A" and "attachment" in hd.get("content-disposition", ""), (st, hd))
+    st, obj = share_json("POST", "/api/rename", [("path", str(ps_share_dir / "a.txt")), ("new_name", "a2.txt")], token=SHARE_TOKEN)
+    check("PS share rename", obj.get("ok") is True and (ps_share_dir / "a2.txt").is_file(), obj)
+    st, obj = share_json("POST", "/api/copy", [("path", str(ps_share_dir / "a2.txt")), ("dest_dir", str(ps_share_dir / "Вложенная"))], token=SHARE_TOKEN)
+    check("PS share copy", obj.get("ok") is True and obj.get("processed") == 1 and (ps_share_dir / "Вложенная" / "a2.txt").is_file(), obj)
+    st, obj = share_json("POST", "/api/move", [("path", str(ps_share_dir / "Вложенная" / "a2.txt")), ("dest_dir", str(ps_share_dir))], token=SHARE_TOKEN)
+    check("PS share move дубликат -> (1)", obj.get("ok") is True and (ps_share_dir / "a2 (1).txt").is_file()
+          and not (ps_share_dir / "Вложенная" / "a2.txt").exists(), obj)
+    st, hd, data = share_req("GET", "/api/zip", [("path", str(ps_share_dir)), ("name", "архив.zip")], token=SHARE_TOKEN)
+    check("PS share zip: заголовки", st == 200 and hd.get("content-type") == "application/zip", (st, hd))
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    znames = zf.namelist()
+    check("PS share zip: содержимое", "ps_share_ops/" in znames and "ps_share_ops/a2.txt" in znames
+          and zf.read("ps_share_ops/a2.txt") == b"A", znames)
+    st, obj = share_json("POST", "/api/delete", [("path", str(ps_share_dir / "загрузка.txt"))], token=SHARE_TOKEN)
+    check("PS share delete", obj.get("ok") is True and not (ps_share_dir / "загрузка.txt").exists(), obj)
+    st, obj = api("/api/share/stop", {})
+    check("PS share stop", obj.get("ok") is True and obj.get("enabled") is False, obj)
+
+    # --- вкладка «Другой ПК»: первый PS‑проводник подключается ко второму
+    st, obj = api("/api/share/start", {}, token=TOKEN2, port=PORT2)
+    code_remote = str(obj.get("code") or "")
+    check("PS второй ПК: доступ включён", obj.get("ok") is True and obj.get("enabled") is True and bool(re.fullmatch(r"\d{6}", code_remote)), obj)
+    st, obj = api("/api/net/status", {})
+    check("PS net status до подключения", obj.get("ok") is True and obj.get("connected") is False, obj)
+    st, obj = api("/api/net/connect", {"url": "http://127.0.0.1:%d/w" % PORT2, "code": "000000"})
+    check("PS net connect неверный код -> ошибка", obj.get("ok") is False, obj)
+    st, obj = api("/api/net/connect", {"url": "127.0.0.1:%d" % PORT2, "code": code_remote})
+    check("PS net connect", obj.get("ok") is True and obj.get("port") == PORT2 and bool(obj.get("name")), obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    net_roots = [e["name"] for e in obj.get("entries", [])]
+    check("PS net list @root", obj.get("ok") is True and "Домашняя папка" in net_roots and len(net_roots) >= 2, net_roots)
+    ps_net_dir = TMP / "ps_net_ops"
+    ps_net_dir.mkdir()
+    (ps_net_dir / "one.txt").write_text("one", encoding="utf-8")
+    st, obj = api("/api/phone/list", {"backend": "net", "path": str(ps_net_dir)})
+    check("PS net list папки", obj.get("ok") is True and any(e["name"] == "one.txt" for e in obj.get("entries", [])), obj)
+    st, obj = api("/api/phone/mkdir", {"backend": "net", "path": str(ps_net_dir), "name": "Сеть"})
+    check("PS net mkdir", obj.get("ok") is True and (ps_net_dir / "Сеть").is_dir(), obj)
+    (ps_net_dir / "two.txt").write_text("two", encoding="utf-8")
+    st, obj = api("/api/phone/rename", {"backend": "net", "path": str(ps_net_dir / "two.txt"), "new_name": "two2.txt"})
+    check("PS net rename", obj.get("ok") is True and (ps_net_dir / "two2.txt").is_file(), obj)
+    st, obj = api("/api/phone/size", {"backend": "net", "path": str(ps_net_dir)})
+    check("PS net size", obj.get("ok") is True and obj.get("files") == 2 and obj.get("size") == 6, obj)
+    st, obj = api("/api/app/paste", {"backend": "net", "op": "copy", "items": [str(ps_net_dir / "one.txt")], "dest": str(ps_net_dir / "Сеть")})
+    check("PS net paste copy", obj.get("ok") is True and obj.get("processed") == 1 and (ps_net_dir / "Сеть" / "one.txt").is_file(), obj)
+    ps_send = TMP / "ps_net_send"
+    ps_send.mkdir()
+    (ps_send / "file.txt").write_bytes(b"net ps file")
+    ps_net_dest = ps_net_dir / "Приём"
+    ps_net_dest.mkdir()
+    st, obj = api("/api/transfer", {"op": "to_phone", "backend": "net", "items": [str(ps_send / "file.txt")], "dest": str(ps_net_dest)})
+    job = (api("/api/job", {"id": obj.get("job")})[1].get("job") or {}) if obj.get("job") else {}
+    check("PS net transfer to_phone", obj.get("ok") is True and job.get("state") == "done"
+          and (ps_net_dest / "file.txt").read_bytes() == b"net ps file", (obj, job))
+    ps_dl = TMP / "ps_net_dl"
+    ps_dl.mkdir()
+    st, obj = api("/api/transfer", {"op": "to_pc", "backend": "net", "items": [
+        {"name": "file.txt", "path": str(ps_net_dest / "file.txt"), "is_dir": False, "size": 11}
+    ], "dest": str(ps_dl)})
+    job = (api("/api/job", {"id": obj.get("job")})[1].get("job") or {}) if obj.get("job") else {}
+    check("PS net transfer to_pc", obj.get("ok") is True and job.get("state") == "done"
+          and (ps_dl / "file.txt").read_bytes() == b"net ps file", (obj, job))
+    st, obj = api("/api/phone/delete", {"backend": "net", "path": str(ps_net_dir), "names": ["Сеть"]})
+    check("PS net delete", obj.get("ok") is True and not (ps_net_dir / "Сеть").exists(), obj)
+    st, obj = api("/api/net/disconnect", {})
+    check("PS net disconnect", obj.get("ok") is True, obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    check("PS net list после отключения -> ошибка", obj.get("ok") is False and "не подключён" in obj.get("error", "").lower(), obj)
 
 finally:
     for p, logf in ((expl_proc, expl_log), (expl_proc2, expl_log2)):

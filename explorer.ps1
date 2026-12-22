@@ -18,6 +18,13 @@ $script:BaseUrls = @()
 $script:App = @{ phone = $null; pair = $null; pairs = @() }
 $script:Auto = $true
 $script:Jobs = @{}
+$script:Share = @{ enabled = $false; code = ''; token = ''; fails = @{} }
+$script:Net = @{ pc = $null }
+$WebHtmlPath = Join-Path $BaseDir 'android\app\assets\web.html'
+try {
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+} catch { }
 
 # --------------------------------------------------------------------------
 # Общие помощники
@@ -439,8 +446,9 @@ function Get-AppRealDir([string]$Path) {
     return $p.TrimEnd('/')
 }
 
-function Invoke-AppList($Path) {
-    $phone = Get-AppPhone
+function Invoke-AppList($Path, $Phone = $null) {
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
     if (-not $Path) { $Path = '@root' }
     $data = Invoke-PhoneJson $phone 'GET' '/api/list' @{ path = $Path } 30
     $entries = @()
@@ -472,9 +480,10 @@ function Invoke-AppList($Path) {
     return $result
 }
 
-function Invoke-AppSize($Path) {
-    $phone = Get-AppPhone
-    $target = Get-AppRealDir ([string]$Path)
+function Invoke-AppSize($Path, $Phone = $null) {
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
+    $target = Get-RemoteRealDir $phone ([string]$Path)
     $data = Invoke-PhoneJson $phone 'GET' '/api/size' @{ path = $target } 300
     return @{
         ok = $true
@@ -484,31 +493,34 @@ function Invoke-AppSize($Path) {
     }
 }
 
-function Invoke-AppMkdir($Path, $Name) {
+function Invoke-AppMkdir($Path, $Name, $Phone = $null) {
     $nm = Validate-RemoteName $Name
-    $phone = Get-AppPhone
-    $target = Get-AppRealDir ([string]$Path)
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
+    $target = Get-RemoteRealDir $phone ([string]$Path)
     $data = Invoke-PhoneJson $phone 'POST' '/api/mkdir' @{ path = $target; name = $nm } 30
     return @{ ok = $true; path = [string](Get-Prop $data 'path' '') }
 }
 
-function Invoke-AppRename($Path, $NewName) {
+function Invoke-AppRename($Path, $NewName, $Phone = $null) {
     $nm = Validate-RemoteName $NewName
-    $phone = Get-AppPhone
-    $target = Get-AppRealDir ([string]$Path)
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
+    $target = Get-RemoteRealDir $phone ([string]$Path)
     [void](Invoke-PhoneJson $phone 'POST' '/api/rename' @{ path = $target; new_name = $nm } 30)
     return @{ ok = $true }
 }
 
-function Invoke-AppDelete([string]$DirPath, $Names) {
+function Invoke-AppDelete([string]$DirPath, $Names, $Phone = $null) {
     $arr = @($Names)
     if ($arr.Count -eq 0) { throw 'Ничего не выбрано' }
-    $phone = Get-AppPhone
-    $base = Get-AppRealDir $DirPath
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
+    $base = Get-RemoteRealDir $phone $DirPath
     $paths = @()
     foreach ($n in $arr) {
         $nm = Validate-RemoteName $n
-        $paths += ($base.TrimEnd('/') + '/' + $nm)
+        $paths += (Join-RemotePath $phone $base $nm)
     }
     [void](Invoke-PhoneJson $phone 'POST' '/api/delete' @{ path = $paths } 120)
     return @{ ok = $true }
@@ -534,21 +546,23 @@ function Split-PhonePath([string]$Path) {
     if ($idx -lt 0) { return @{ parent = ''; base = $clean } }
     $parent = $clean.Substring(0, $idx)
     if (-not $parent -and $clean.StartsWith('/')) { $parent = '/' }
+    if ($parent -match '^[A-Za-z]:$') { $parent += '\' }
     return @{ parent = $parent; base = $clean.Substring($idx + 1) }
 }
 
-function Invoke-AppPaste($Data) {
+function Invoke-AppPaste($Data, $Phone = $null) {
     $op = [string](Get-Prop $Data 'op' '')
     if ($op -ne 'copy' -and $op -ne 'move') { throw 'Неизвестная операция' }
-    $phone = Get-AppPhone
-    $dest = Get-AppRealDir ([string](Get-Prop $Data 'dest' ''))
+    if ($null -eq $Phone) { $Phone = Get-AppPhone }
+    $phone = $Phone
+    $dest = Get-RemoteRealDir $phone ([string](Get-Prop $Data 'dest' ''))
     $items = @(Get-Prop $Data 'items' @())
     if ($items.Count -eq 0) { throw 'Ничего не выбрано' }
     $mode = Get-NormConflict (Get-Prop $Data 'on_conflict' '')
     $paths = @()
     foreach ($raw in $items) {
         $p = [string]$raw
-        if (-not $p -or $p.StartsWith('@')) { throw 'Некорректный путь на телефоне' }
+        if (-not $p -or $p.StartsWith('@')) { throw ('Некорректный путь ' + (Get-DevicePlace $phone)) }
         $paths += $p
     }
     $existing = @{}
@@ -588,11 +602,11 @@ function Invoke-AppPaste($Data) {
                 }
             } catch { }
             if (-not $srcIsDir) {
-                throw ('Не удалось заменить «' + $sp.base + '»: на телефоне уже есть папка с таким именем')
+                throw ('Не удалось заменить «' + $sp.base + '»: ' + (Get-DevicePlace $phone) + ' уже есть папка с таким именем')
             }
         }
         $delPaths = @()
-        foreach ($n in $conflicts) { $delPaths += ($dest.TrimEnd('/') + '/' + [string]$n) }
+        foreach ($n in $conflicts) { $delPaths += (Join-RemotePath $phone $dest ([string]$n)) }
         if ($delPaths.Count -gt 0) {
             [void](Invoke-PhoneJson $phone 'POST' '/api/delete' @{ path = $delPaths } 120)
         }
@@ -611,6 +625,7 @@ function Invoke-PhoneList([string]$Backend, [string]$Path) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppList $Path }
+    if ($Backend -eq 'net') { return Invoke-AppList $Path (Get-NetPhone) }
     throw 'Неизвестный способ подключения'
 }
 
@@ -618,6 +633,7 @@ function Invoke-PhoneSize([string]$Backend, [string]$Path) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppSize $Path }
+    if ($Backend -eq 'net') { return Invoke-AppSize $Path (Get-NetPhone) }
     throw 'Неизвестный способ подключения'
 }
 
@@ -625,6 +641,7 @@ function Invoke-PhoneMkdir([string]$Backend, [string]$Path, $Name) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppMkdir $Path $Name }
+    if ($Backend -eq 'net') { return Invoke-AppMkdir $Path $Name (Get-NetPhone) }
     throw 'Неизвестный способ подключения'
 }
 
@@ -632,6 +649,7 @@ function Invoke-PhoneRename([string]$Backend, [string]$Path, $NewName) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppRename $Path $NewName }
+    if ($Backend -eq 'net') { return Invoke-AppRename $Path $NewName (Get-NetPhone) }
     throw 'Неизвестный способ подключения'
 }
 
@@ -639,6 +657,7 @@ function Invoke-PhoneDelete([string]$Backend, [string]$Path, $Names) {
     if ($Backend -eq 'ftp') { throw 'FTP в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'mtp') { throw 'USB (MTP) в PowerShell‑версии недоступен — используйте вкладку «Приложение».' }
     if ($Backend -eq 'app') { return Invoke-AppDelete $Path $Names }
+    if ($Backend -eq 'net') { return Invoke-AppDelete $Path $Names (Get-NetPhone) }
     throw 'Неизвестный способ подключения'
 }
 
@@ -1197,13 +1216,13 @@ function Invoke-Transfer($Data) {
     $dest = [string](Get-Prop $Data 'dest' '')
     $cut = [bool](Get-Prop $Data 'cut' $false)
     if ($items.Count -eq 0) { throw 'Ничего не выбрано' }
-    if ($backend -ne 'app') {
-        throw 'В PowerShell‑версии доступна только вкладка «Приложение» (FTP и MTP не поддерживаются).'
+    if ($backend -ne 'app' -and $backend -ne 'net') {
+        throw 'В PowerShell‑версии доступны вкладки «Приложение» и «Другой ПК» (FTP и MTP не поддерживаются).'
     }
     $mode = Get-NormConflict (Get-Prop $Data 'on_conflict' '')
     if ($op -eq 'to_phone') {
-        $phone = Get-AppPhone
-        $destReal = Get-AppRealDir $dest
+        $phone = if ($backend -eq 'net') { Get-NetPhone } else { Get-AppPhone }
+        $destReal = Get-RemoteRealDir $phone $dest
         $localPaths = @()
         foreach ($x in $items) { $localPaths += [string]$x }
         $files = Expand-LocalItems $localPaths
@@ -1214,7 +1233,7 @@ function Invoke-Transfer($Data) {
         foreach ($f in $files) {
             $rel = @($f.rel)
             $remoteDir = $destReal
-            for ($i = 0; $i -lt $rel.Count - 1; $i++) { $remoteDir = $remoteDir.TrimEnd('/') + '/' + [string]$rel[$i] }
+            for ($i = 0; $i -lt $rel.Count - 1; $i++) { $remoteDir = Join-RemotePath $phone $remoteDir ([string]$rel[$i]) }
             if (-not $listingCache.ContainsKey($remoteDir)) {
                 $names = @{}
                 try {
@@ -1249,7 +1268,7 @@ function Invoke-Transfer($Data) {
             foreach ($f in $files) {
                 $rel = @($f.rel)
                 $remoteDir = $destReal
-                for ($i = 0; $i -lt $rel.Count - 1; $i++) { $remoteDir = $remoteDir.TrimEnd('/') + '/' + [string]$rel[$i] }
+                for ($i = 0; $i -lt $rel.Count - 1; $i++) { $remoteDir = Join-RemotePath $phone $remoteDir ([string]$rel[$i]) }
                 if ($bad.ContainsKey($remoteDir + '|' + [string]$rel[-1])) {
                     $skipped++
                     $skipFiles += [string]$f.file
@@ -1264,11 +1283,11 @@ function Invoke-Transfer($Data) {
         } elseif ($conflicts.Count -gt 0 -and $mode -eq 'replace') {
             foreach ($c in $conflicts) {
                 if ($c.is_dir) {
-                    throw ('Не удалось заменить «' + [string]$c.display + '»: на телефоне уже есть папка с таким именем')
+                    throw ('Не удалось заменить «' + [string]$c.display + '»: ' + (Get-DevicePlace $phone) + ' уже есть папка с таким именем')
                 }
             }
             $delPaths = @()
-            foreach ($c in $conflicts) { $delPaths += (([string]$c.dir).TrimEnd('/') + '/' + [string]$c.name) }
+            foreach ($c in $conflicts) { $delPaths += (Join-RemotePath $phone ([string]$c.dir) ([string]$c.name)) }
             if ($delPaths.Count -gt 0) {
                 [void](Invoke-PhoneJson $phone 'POST' '/api/delete' @{ path = $delPaths } 120)
             }
@@ -1302,16 +1321,16 @@ function Invoke-Transfer($Data) {
                 $remoteDir = $destReal
                 for ($i = 0; $i -lt $rel.Count - 1; $i++) {
                     $part = [string]$rel[$i]
-                    $remoteDir = $remoteDir.TrimEnd('/') + '/' + $part
+                    $remoteDir = Join-RemotePath $phone $remoteDir $part
                     if (-not $made.ContainsKey($remoteDir)) {
-                        $slash = $remoteDir.LastIndexOf('/')
-                        $parentDir = $remoteDir.Substring(0, $slash)
-                        $baseName = $remoteDir.Substring($slash + 1)
+                        $sp = Split-PhonePath $remoteDir
+                        $parentDir = [string]$sp.parent
+                        $baseName = [string]$sp.base
                         try {
                             [void](Invoke-PhoneJson $phone 'POST' '/api/mkdir' @{ path = $parentDir; name = $baseName } 30)
                         } catch {
                             if ($_.Exception.Message -notlike '*Уже существует*') {
-                                throw ('Не удалось создать папку «' + $part + '» на телефоне: ' + $_.Exception.Message)
+                                throw ('Не удалось создать папку «' + $part + '» ' + (Get-DevicePlace $phone) + ': ' + $_.Exception.Message)
                             }
                         }
                         $made[$remoteDir] = $true
@@ -1337,10 +1356,13 @@ function Invoke-Transfer($Data) {
             throw 'Сначала откройте папку на компьютере, куда копировать'
         }
         $destPath = [System.IO.Path]::GetFullPath($dest)
-        $phone = Get-AppPhone
+        $phone = if ($backend -eq 'net') { Get-NetPhone } else { Get-AppPhone }
         foreach ($it in $items) {
             $pth = [string](Get-Prop $it 'path' '')
-            if ($pth.StartsWith('@')) { throw 'Откройте папку внутри памяти телефона — корень скачать нельзя' }
+            if ($pth.StartsWith('@')) {
+                if ($backend -eq 'net') { throw 'Откройте папку на другом компьютере — корень скачать нельзя' }
+                throw 'Откройте папку внутри памяти телефона — корень скачать нельзя'
+            }
         }
         $collected = Collect-PhoneItems $phone $items
         $dirs = @($collected.dirs)
@@ -1459,6 +1481,701 @@ function Get-PairPage([string]$Code) {
 # Диспетчер API
 # --------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------
+# Общий доступ к компьютеру и вкладка «Другой ПК»
+# --------------------------------------------------------------------------
+
+function Get-QueryParam($Query, [string]$Name, $Default = $null) {
+    if ($null -ne $Query -and $Query.ContainsKey($Name)) {
+        $vals = @($Query[$Name])
+        if ($vals.Count -gt 0) { return [string]$vals[0] }
+    }
+    return $Default
+}
+
+function Get-QueryList($Query, [string]$Name) {
+    if ($null -ne $Query -and $Query.ContainsKey($Name)) { return @($Query[$Name]) }
+    return @()
+}
+
+function Parse-QueryString([string]$Q) {
+    $map = @{}
+    if (-not $Q) { return $map }
+    foreach ($pair in $Q.Split('&')) {
+        if (-not $pair) { continue }
+        $eq = $pair.IndexOf('=')
+        $k = $pair
+        $v = ''
+        if ($eq -ge 0) { $k = $pair.Substring(0, $eq); $v = $pair.Substring($eq + 1) }
+        try {
+            $k = [Uri]::UnescapeDataString($k.Replace('+', ' '))
+            $v = [Uri]::UnescapeDataString($v.Replace('+', ' '))
+        } catch { }
+        if (-not $map.ContainsKey($k)) { $map[$k] = @() }
+        $map[$k] = @($map[$k]) + $v
+    }
+    return $map
+}
+
+function Get-ShareName {
+    try {
+        $n = [System.Environment]::MachineName
+        if ($n) { return $n }
+    } catch { }
+    return 'Компьютер'
+}
+
+function Get-ShareUrls {
+    $urls = @()
+    foreach ($b in @($script:BaseUrls)) {
+        if ([string]$b -match '127\.0\.0\.1' -or [string]$b -match 'localhost') { continue }
+        $urls += ([string]$b).TrimEnd('/') + '/w'
+    }
+    return @($urls)
+}
+
+function Get-ShareStatus {
+    $enabled = [bool]$script:Share.enabled
+    $code = ''
+    if ($enabled) { $code = [string]$script:Share.code }
+    return @{
+        ok = $true; enabled = $enabled; code = $code; urls = @(Get-ShareUrls);
+        name = (Get-ShareName); port = [int]$script:ServerPort
+    }
+}
+
+function Start-Share {
+    if (-not $script:Share.enabled) {
+        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            $b = New-Object byte[] 4
+            $rng.GetBytes($b)
+            $num = [BitConverter]::ToUInt32($b, 0) % 1000000
+        } finally { $rng.Dispose() }
+        $script:Share.enabled = $true
+        $script:Share.code = ([int]$num).ToString('000000')
+        $script:Share.token = New-RandomHex 18
+        $script:Share.fails = @{}
+    }
+    return Get-ShareStatus
+}
+
+function Stop-Share {
+    $script:Share.enabled = $false
+    $script:Share.code = ''
+    $script:Share.token = ''
+    $script:Share.fails = @{}
+    return Get-ShareStatus
+}
+
+function Get-ShareDenyMessage {
+    if ($script:Share.enabled) { return 'Нет доступа' }
+    return 'Доступ к компьютеру выключен'
+}
+
+function Test-ShareToken($Query, $Headers) {
+    if (-not $script:Share.enabled) { return $false }
+    $given = ''
+    if ($null -ne $Query -and $Query.ContainsKey('token') -and @($Query['token']).Count -gt 0) { $given = [string]@($Query['token'])[0] }
+    if (-not $given -and $Headers.ContainsKey('x-token')) { $given = [string]$Headers['x-token'] }
+    if (-not $given) { return $false }
+    return ($given -ceq [string]$script:Share.token)
+}
+
+function Invoke-ShareAuth([string]$Code, [string]$RemoteIp) {
+    if (-not $script:Share.enabled) {
+        return @{ status = 404; obj = @{ ok = $false; error = 'Доступ к компьютеру выключен' } }
+    }
+    $now = [double][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $fails = $script:Share.fails
+    $rec = $null
+    if ($fails.ContainsKey($RemoteIp)) {
+        $rec = $fails[$RemoteIp]
+        if ([double]$rec.until -gt $now) {
+            $wait = [int]($rec.until - $now) + 1
+            return @{ status = 429; obj = @{ ok = $false; error = ('Слишком много попыток. Подождите ' + $wait + ' с.') } }
+        }
+    }
+    $given = ([string]$Code).Trim()
+    if ($given -cne [string]$script:Share.code) {
+        if ($null -eq $rec -or ($now - [double]$rec.since) -gt 600) { $rec = @{ count = 0; until = 0.0; since = $now } }
+        $rec.count = [int]$rec.count + 1
+        if ($rec.count -ge 5) { $rec.until = $now + 60.0; $rec.count = 0 }
+        $fails[$RemoteIp] = $rec
+        return @{ status = 403; obj = @{ ok = $false; error = 'Неверный код доступа' } }
+    }
+    if ($fails.ContainsKey($RemoteIp)) { $fails.Remove($RemoteIp) }
+    return @{ status = 200; obj = @{ ok = $true; token = [string]$script:Share.token; name = (Get-ShareName) } }
+}
+
+function Get-ShareRoots {
+    $roots = @()
+    try {
+        foreach ($d in [System.IO.DriveInfo]::GetDrives()) {
+            if ($d.Name) { $roots += [string]$d.Name }
+        }
+    } catch { }
+    $homeDir = [Environment]::GetFolderPath('UserProfile')
+    if ($homeDir -and [System.IO.Directory]::Exists($homeDir)) { $roots += $homeDir }
+    return @($roots)
+}
+
+function Test-ShareRootPath([string]$Path) {
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { return $false }
+    $norm = $full.TrimEnd('\', '/').ToLowerInvariant()
+    foreach ($r in (Get-ShareRoots)) {
+        try { $rn = [System.IO.Path]::GetFullPath($r).TrimEnd('\', '/').ToLowerInvariant() } catch { continue }
+        if ($norm -eq $rn) { return $true }
+    }
+    return $false
+}
+
+function Test-ShareAllowed([string]$Path) {
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { return $false }
+    $norm = $full.TrimEnd('\', '/').ToLowerInvariant()
+    foreach ($r in (Get-ShareRoots)) {
+        try { $rn = [System.IO.Path]::GetFullPath($r).TrimEnd('\', '/').ToLowerInvariant() } catch { continue }
+        if ($norm -eq $rn -or $norm.StartsWith($rn + '\') -or $norm.StartsWith($rn + '/')) { return $true }
+    }
+    return $false
+}
+
+function Resolve-SharePath($Raw) {
+    $s = ([string]$Raw).Trim()
+    if (-not $s) { throw 'Не указан путь' }
+    try { $full = [System.IO.Path]::GetFullPath($s) } catch { throw 'Некорректный путь' }
+    if (-not (Test-ShareAllowed $full)) { throw 'Путь вне общего доступа' }
+    return $full
+}
+
+function Test-ShareTempName([string]$Name) {
+    return ($Name.StartsWith('.') -and $Name.EndsWith('.part'))
+}
+
+function Get-ShareCleanName($Raw) {
+    $s = ([string]$Raw) -replace '\\', '/'
+    $s = $s.Split('/')[-1]
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in $s.ToCharArray()) {
+        $code = [int]$ch
+        if ($code -ge 32 -and $code -ne 127) { [void]$sb.Append($ch) }
+    }
+    $s = $sb.ToString()
+    $s = ($s -replace '[<>:"|?*]', '_').Trim()
+    $s = $s.TrimEnd([char[]]@('.', ' '))
+    if (-not $s -or $s -eq '.' -or $s -eq '..') { throw 'Недопустимое имя' }
+    $dot = $s.LastIndexOf('.')
+    $stem = $s
+    $ext = ''
+    if ($dot -gt 0) { $stem = $s.Substring(0, $dot); $ext = $s.Substring($dot) }
+    $first = $stem.Split('.')[0].ToUpperInvariant()
+    if ($first -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') { $stem = '_' + $stem }
+    if ($dot -gt 0) { return ($stem + $ext) }
+    return $stem
+}
+
+function Get-ShareDiskInfo([string]$Path) {
+    try {
+        $root = [System.IO.Path]::GetPathRoot($Path)
+        if (-not $root) { return $null }
+        $d = New-Object System.IO.DriveInfo($root)
+        if (-not $d.IsReady) { return $null }
+        return @{ total = [long]$d.TotalSize; free = [long]$d.AvailableFreeSpace }
+    } catch { return $null }
+}
+
+function Get-ShareRootEntries {
+    $entries = @()
+    try {
+        foreach ($d in [System.IO.DriveInfo]::GetDrives()) {
+            $root = [string]$d.Name
+            if (-not $root) { continue }
+            $letter = $root.TrimEnd('\')
+            $label = 'Диск ' + $letter
+            try { if ($d.IsReady -and $d.VolumeLabel) { $label = $d.VolumeLabel + ' (' + $letter + ')' } } catch { }
+            $e = @{ name = $label; path = $root; is_dir = $true; size = 0; mtime = 0 }
+            try {
+                if ($d.IsReady) { $e.total = [long]$d.TotalSize; $e.free = [long]$d.AvailableFreeSpace }
+            } catch { }
+            $entries += $e
+        }
+    } catch { }
+    $homeDir = [Environment]::GetFolderPath('UserProfile')
+    if ($homeDir -and [System.IO.Directory]::Exists($homeDir)) {
+        $e = @{ name = 'Домашняя папка'; path = $homeDir; is_dir = $true; size = 0; mtime = 0 }
+        $info = Get-ShareDiskInfo $homeDir
+        if ($null -ne $info) { $e.total = $info.total; $e.free = $info.free }
+        $entries += $e
+    }
+    return @($entries)
+}
+
+function Get-ShareList($RawPath) {
+    $p = ([string]$RawPath).Trim()
+    if (-not $p -or $p -eq '@root') {
+        return @{ ok = $true; path = '@root'; entries = @(Get-ShareRootEntries) }
+    }
+    $full = Resolve-SharePath $p
+    if (-not [System.IO.Directory]::Exists($full)) { throw 'Это не папка' }
+    $entries = @()
+    try {
+        foreach ($item in [System.IO.Directory]::EnumerateFileSystemEntries($full)) {
+            $nm = [System.IO.Path]::GetFileName($item)
+            if (Test-ShareTempName $nm) { continue }
+            try {
+                $attr = [System.IO.File]::GetAttributes($item)
+                $isDir = (($attr -band [System.IO.FileAttributes]::Directory) -ne 0)
+                if ($isDir) {
+                    $dto = New-Object DateTimeOffset([System.IO.Directory]::GetLastWriteTimeUtc($item))
+                    $entries += @{ name = $nm; path = $item; is_dir = $true; size = 0; mtime = [long]$dto.ToUnixTimeSeconds() }
+                } else {
+                    $fi = New-Object System.IO.FileInfo($item)
+                    $dto = New-Object DateTimeOffset($fi.LastWriteTimeUtc)
+                    $entries += @{ name = $nm; path = $fi.FullName; is_dir = $false; size = [long]$fi.Length; mtime = [long]$dto.ToUnixTimeSeconds() }
+                }
+            } catch { continue }
+        }
+    } catch {
+        throw ('Не удалось прочитать папку: ' + $_.Exception.Message)
+    }
+    $entries = @($entries | Sort-Object @{ Expression = { if ($_.is_dir) { 0 } else { 1 } } }, @{ Expression = { $_.name.ToLowerInvariant() } })
+    $result = @{ ok = $true; path = $full; entries = $entries }
+    $info = Get-ShareDiskInfo $full
+    if ($null -ne $info) { $result.total = $info.total; $result.free = $info.free }
+    return $result
+}
+
+function Get-ShareSize($RawPath) {
+    $full = Resolve-SharePath $RawPath
+    if ([System.IO.File]::Exists($full)) {
+        $fi = New-Object System.IO.FileInfo($full)
+        return @{ ok = $true; size = [long]$fi.Length; files = 1; dirs = 0 }
+    }
+    if (-not [System.IO.Directory]::Exists($full)) { throw 'Не найдено' }
+    $size = [long]0
+    $files = 0
+    $dirs = 0
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($full)
+    while ($stack.Count -gt 0) {
+        $cur = [string]$stack.Pop()
+        $items = @()
+        try { $items = @([System.IO.Directory]::EnumerateFileSystemEntries($cur)) } catch { continue }
+        foreach ($item in $items) {
+            $nm = [System.IO.Path]::GetFileName($item)
+            if (Test-ShareTempName $nm) { continue }
+            try {
+                if ([System.IO.Directory]::Exists($item)) { $dirs++; $stack.Push($item) }
+                elseif ([System.IO.File]::Exists($item)) {
+                    $files++
+                    $size += (New-Object System.IO.FileInfo($item)).Length
+                }
+            } catch { continue }
+        }
+    }
+    return @{ ok = $true; size = $size; files = $files; dirs = $dirs }
+}
+
+function Get-ShareUniqueName([string]$Dir, [string]$Name) {
+    $path0 = [System.IO.Path]::Combine($Dir, $Name)
+    if (-not [System.IO.File]::Exists($path0) -and -not [System.IO.Directory]::Exists($path0)) { return $Name }
+    $dot = $Name.LastIndexOf('.')
+    $stem = $Name
+    $ext = ''
+    if ($dot -gt 0) { $stem = $Name.Substring(0, $dot); $ext = $Name.Substring($dot) }
+    for ($i = 1; $i -lt 1000; $i++) {
+        if ($dot -gt 0) { $cand = $stem + ' (' + $i + ')' + $ext } else { $cand = $stem + ' (' + $i + ')' }
+        $cp = [System.IO.Path]::Combine($Dir, $cand)
+        if (-not [System.IO.File]::Exists($cp) -and -not [System.IO.Directory]::Exists($cp)) { return $cand }
+    }
+    return ($Name + '.' + (New-RandomHex 3))
+}
+
+function Invoke-ShareMkdir($RawPath, $RawName) {
+    $name = Get-ShareCleanName $RawName
+    $parent = Resolve-SharePath $RawPath
+    if (-not [System.IO.Directory]::Exists($parent)) { throw 'Папка недоступна' }
+    $target = [System.IO.Path]::Combine($parent, $name)
+    if ([System.IO.Directory]::Exists($target) -or [System.IO.File]::Exists($target)) { throw 'Уже существует' }
+    [void][System.IO.Directory]::CreateDirectory($target)
+    return @{ ok = $true; path = $target }
+}
+
+function Invoke-ShareRename($RawPath, $RawName) {
+    $src = Resolve-SharePath $RawPath
+    if (-not [System.IO.Directory]::Exists($src) -and -not [System.IO.File]::Exists($src)) { throw 'Не найдено' }
+    if (Test-ShareRootPath $src) { throw 'Нельзя переименовать корень диска' }
+    $name = Get-ShareCleanName $RawName
+    $parent = [System.IO.Path]::GetDirectoryName($src)
+    $target = [System.IO.Path]::Combine($parent, $name)
+    if ($target.ToLowerInvariant() -eq $src.ToLowerInvariant()) { return @{ ok = $true } }
+    if ([System.IO.Directory]::Exists($target) -or [System.IO.File]::Exists($target)) { throw 'Уже существует' }
+    if ([System.IO.Directory]::Exists($src)) { [System.IO.Directory]::Move($src, $target) }
+    else { [System.IO.File]::Move($src, $target) }
+    return @{ ok = $true }
+}
+
+function Remove-SharePath([string]$Full) {
+    if ([System.IO.Directory]::Exists($Full)) {
+        [System.IO.Directory]::Delete($Full, $true)
+    } elseif ([System.IO.File]::Exists($Full)) {
+        $attr = [System.IO.File]::GetAttributes($Full)
+        if (($attr -band [System.IO.FileAttributes]::ReadOnly) -ne 0) {
+            [System.IO.File]::SetAttributes($Full, ($attr -band (-bnot [System.IO.FileAttributes]::ReadOnly)))
+        }
+        [System.IO.File]::Delete($Full)
+    }
+}
+
+function Invoke-ShareDelete($Paths) {
+    $arr = @($Paths)
+    if ($arr.Count -eq 0) { throw 'Ничего не выбрано' }
+    $deleted = 0
+    foreach ($raw in $arr) {
+        $f = Resolve-SharePath $raw
+        if (Test-ShareRootPath $f) { throw 'Нельзя удалить корень диска' }
+        if (-not [System.IO.Directory]::Exists($f) -and -not [System.IO.File]::Exists($f)) { continue }
+        try { Remove-SharePath $f } catch { throw ('Не удалось удалить: ' + [System.IO.Path]::GetFileName($f)) }
+        $deleted++
+    }
+    return @{ ok = $true; deleted = $deleted }
+}
+
+function Copy-ShareTree([string]$Src, [string]$Dst) {
+    if ([System.IO.Directory]::Exists($Src)) {
+        [void][System.IO.Directory]::CreateDirectory($Dst)
+        foreach ($child in [System.IO.Directory]::GetFileSystemEntries($Src)) {
+            $nm = [System.IO.Path]::GetFileName($child)
+            Copy-ShareTree $child ([System.IO.Path]::Combine($Dst, $nm))
+        }
+    } else {
+        [System.IO.File]::Copy($Src, $Dst, $false)
+    }
+}
+
+function Invoke-ShareTransfer([string]$Op, $Paths, $DestRaw) {
+    if ($Op -ne 'move' -and $Op -ne 'copy') { throw 'Неизвестная операция' }
+    $arr = @($Paths)
+    if ($arr.Count -eq 0) { throw 'Ничего не выбрано' }
+    if (-not ([string]$DestRaw).Trim()) { throw 'Не указана папка назначения' }
+    $destDir = Resolve-SharePath $DestRaw
+    if (-not [System.IO.Directory]::Exists($destDir)) { throw 'Папка назначения недоступна' }
+    $destNorm = $destDir.TrimEnd('\', '/').ToLowerInvariant()
+    $processed = 0
+    foreach ($raw in $arr) {
+        $src = Resolve-SharePath $raw
+        $isDir = [System.IO.Directory]::Exists($src)
+        if (-not $isDir -and -not [System.IO.File]::Exists($src)) { throw ('Не найдено: ' + [System.IO.Path]::GetFileName($src)) }
+        if (Test-ShareRootPath $src) { throw 'Нельзя перенести корень диска' }
+        $srcParent = ([System.IO.Path]::GetDirectoryName($src)).TrimEnd('\', '/').ToLowerInvariant()
+        if ($srcParent -eq $destNorm) { continue }
+        if ($isDir) {
+            $srcNorm = $src.TrimEnd('\', '/').ToLowerInvariant()
+            if ($destNorm -eq $srcNorm -or $destNorm.StartsWith($srcNorm + '\')) {
+                throw ('Нельзя скопировать папку внутрь себя: ' + [System.IO.Path]::GetFileName($src))
+            }
+        }
+        $name = Get-ShareUniqueName $destDir ([System.IO.Path]::GetFileName($src))
+        $target = [System.IO.Path]::Combine($destDir, $name)
+        try {
+            if ($Op -eq 'move') {
+                try {
+                    if ($isDir) { [System.IO.Directory]::Move($src, $target) }
+                    else { [System.IO.File]::Move($src, $target) }
+                } catch {
+                    Copy-ShareTree $src $target
+                    Remove-SharePath $src
+                }
+            } else {
+                Copy-ShareTree $src $target
+            }
+        } catch {
+            $verb = 'скопировать'
+            if ($Op -eq 'move') { $verb = 'переместить' }
+            throw ('Не удалось ' + $verb + ': ' + [System.IO.Path]::GetFileName($src))
+        }
+        $processed++
+    }
+    return @{ ok = $true; processed = $processed }
+}
+
+function Get-ShareAsciiName([string]$Name) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in $Name.ToCharArray()) {
+        $code = [int]$ch
+        if ($code -ge 32 -and $code -lt 127 -and $ch -ne '"' -and $ch -ne '\') { [void]$sb.Append($ch) } else { [void]$sb.Append('_') }
+    }
+    $s = $sb.ToString()
+    if (-not $s) { $s = 'file' }
+    return $s
+}
+
+function Send-ShareFile($Stream, [string]$RawPath, [string]$Method) {
+    $f = Resolve-SharePath $RawPath
+    if (-not [System.IO.File]::Exists($f)) { throw 'Файл не найден' }
+    $fi = New-Object System.IO.FileInfo($f)
+    $name = $fi.Name
+    $ascii = Get-ShareAsciiName $name
+    $enc = [Uri]::EscapeDataString($name)
+    $head = "HTTP/1.1 200 OK`r`nContent-Type: application/octet-stream`r`nContent-Length: $($fi.Length)`r`nContent-Disposition: attachment; filename=`"$ascii`"; filename*=UTF-8''$enc`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nConnection: close`r`n`r`n"
+    $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+    $Stream.Write($hb, 0, $hb.Length)
+    if ($Method -ne 'HEAD') {
+        try {
+            $fs = [System.IO.File]::OpenRead($f)
+            try { $fs.CopyTo($Stream) } finally { $fs.Dispose() }
+        } catch { }
+    }
+    try { $Stream.Flush() } catch { }
+}
+
+function Get-ShareUniqueZipBase($Used, [string]$Name) {
+    $cand = $Name
+    $dot = $Name.LastIndexOf('.')
+    $stem = $Name
+    $ext = ''
+    if ($dot -gt 0) { $stem = $Name.Substring(0, $dot); $ext = $Name.Substring($dot) }
+    $i = 1
+    while ($Used.ContainsKey($cand.ToLowerInvariant())) {
+        if ($dot -gt 0) { $cand = $stem + ' (' + $i + ')' + $ext } else { $cand = $stem + ' (' + $i + ')' }
+        $i++
+    }
+    $Used[$cand.ToLowerInvariant()] = $true
+    return $cand
+}
+
+function Add-ShareZipEntry($Archive, [string]$Path, [string]$EntryName) {
+    if (-not (Test-ShareAllowed $Path)) { return }
+    if ([System.IO.Directory]::Exists($Path)) {
+        $dirName = $EntryName.TrimEnd('/') + '/'
+        try {
+            $de = $Archive.CreateEntry($dirName)
+            $ds = $de.Open()
+            $ds.Dispose()
+        } catch { return }
+        $kids = @()
+        try { $kids = @([System.IO.Directory]::GetFileSystemEntries($Path) | Sort-Object) } catch { $kids = @() }
+        foreach ($child in $kids) {
+            $nm = [System.IO.Path]::GetFileName($child)
+            if (Test-ShareTempName $nm) { continue }
+            Add-ShareZipEntry $Archive $child ($dirName + $nm)
+        }
+    } elseif ([System.IO.File]::Exists($Path)) {
+        $in = $null; $out = $null
+        try {
+            $entry = $Archive.CreateEntry($EntryName)
+            $in = [System.IO.File]::OpenRead($Path)
+            $out = $entry.Open()
+            $in.CopyTo($out)
+        } catch { } finally {
+            if ($null -ne $out) { try { $out.Dispose() } catch { } }
+            if ($null -ne $in) { try { $in.Dispose() } catch { } }
+        }
+    }
+}
+
+function Send-ShareZip($Stream, $Query) {
+    $paths = @(Get-QueryList $Query 'path')
+    if ($paths.Count -eq 0) { throw 'Ничего не выбрано' }
+    $items = @()
+    foreach ($raw in $paths) {
+        $f = Resolve-SharePath $raw
+        if (-not [System.IO.Directory]::Exists($f) -and -not [System.IO.File]::Exists($f)) {
+            throw ('Не найдено: ' + [System.IO.Path]::GetFileName($f))
+        }
+        $items += $f
+    }
+    $zipName = ''
+    if ($Query.ContainsKey('name') -and @($Query['name']).Count -gt 0) { $zipName = ([string]@($Query['name'])[0]).Trim() }
+    if (-not $zipName) {
+        if ($items.Count -eq 1) {
+            $one = $items[0]
+            if ([System.IO.Directory]::Exists($one)) { $zipName = [System.IO.Path]::GetFileName($one) + '.zip' }
+            else {
+                $bn = [System.IO.Path]::GetFileName($one)
+                if ($bn.ToLowerInvariant().EndsWith('.zip')) { $bn = $bn.Substring(0, $bn.Length - 4) }
+                $zipName = $bn + '.zip'
+            }
+        } else { $zipName = 'faylik-files.zip' }
+    } else {
+        $zipName = Get-ShareCleanName $zipName
+        if (-not $zipName.ToLowerInvariant().EndsWith('.zip')) { $zipName += '.zip' }
+    }
+    $tmpZip = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), ('faylik-' + (New-RandomHex 8) + '.zip'))
+    try {
+        $zfs = [System.IO.File]::Create($tmpZip)
+        try {
+            $archive = [System.IO.Compression.ZipArchive]::new($zfs, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+            try {
+                $used = @{}
+                foreach ($f in $items) {
+                    $base = Get-ShareUniqueZipBase $used ([System.IO.Path]::GetFileName($f))
+                    Add-ShareZipEntry $archive $f $base
+                }
+            } finally { $archive.Dispose() }
+        } finally { $zfs.Dispose() }
+        $zi = New-Object System.IO.FileInfo($tmpZip)
+        $ascii = Get-ShareAsciiName $zipName
+        $enc = [Uri]::EscapeDataString($zipName)
+        $head = "HTTP/1.1 200 OK`r`nContent-Type: application/zip`r`nContent-Length: $($zi.Length)`r`nContent-Disposition: attachment; filename=`"$ascii`"; filename*=UTF-8''$enc`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
+        $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+        $Stream.Write($hb, 0, $hb.Length)
+        $rfs = [System.IO.File]::OpenRead($tmpZip)
+        try { $rfs.CopyTo($Stream) } finally { $rfs.Dispose() }
+        try { $Stream.Flush() } catch { }
+    } catch {
+        throw $_.Exception.Message
+    } finally {
+        try { if ([System.IO.File]::Exists($tmpZip)) { [System.IO.File]::Delete($tmpZip) } } catch { }
+    }
+}
+
+function Invoke-ShareUpload($Stream, $Query, $Headers) {
+    $rawPath = [string](Get-QueryParam $Query 'path' '')
+    $rawName = [string](Get-QueryParam $Query 'name' '')
+    $ov = [string](Get-QueryParam $Query 'overwrite' '')
+    $overwrite = ($ov -eq '1' -or $ov -eq 'true')
+    if (-not $Headers.ContainsKey('content-length')) { throw 'Не передан размер файла' }
+    $length = [long]0
+    if (-not [long]::TryParse([string]$Headers['content-length'], [ref]$length) -or $length -lt 0) { throw 'Некорректный размер файла' }
+    $dirp = Resolve-SharePath $rawPath
+    if (-not [System.IO.Directory]::Exists($dirp)) { throw 'Папка недоступна' }
+    $name = Get-ShareCleanName $rawName
+    $target = [System.IO.Path]::Combine($dirp, $name)
+    if ($overwrite -and [System.IO.Directory]::Exists($target)) { throw ('На компьютере уже есть папка с таким именем: ' + $name) }
+    $tmp = [System.IO.Path]::Combine($dirp, ('.' + (New-RandomHex 12) + '.part'))
+    $received = [long]0
+    try {
+        $fs = [System.IO.File]::Create($tmp)
+        try {
+            $buf = New-Object byte[] 65536
+            while ($received -lt $length) {
+                $want = [int][Math]::Min([long]$buf.Length, ($length - $received))
+                $n = $Stream.Read($buf, 0, $want)
+                if ($n -le 0) { break }
+                $fs.Write($buf, 0, $n)
+                $received += $n
+            }
+        } finally { $fs.Dispose() }
+        if ($received -ne $length) { throw 'Передача прервалась, файл не сохранён' }
+        if ($overwrite) { $final = $target }
+        else {
+            $finalName = Get-ShareUniqueName $dirp $name
+            $final = [System.IO.Path]::Combine($dirp, $finalName)
+        }
+        if ([System.IO.File]::Exists($final)) { [System.IO.File]::Delete($final) }
+        [System.IO.File]::Move($tmp, $final)
+        return @{ ok = $true; name = [System.IO.Path]::GetFileName($final); size = $length }
+    } catch {
+        try { if ([System.IO.File]::Exists($tmp)) { [System.IO.File]::Delete($tmp) } } catch { }
+        throw
+    }
+}
+
+function Get-NetPhone {
+    if ($null -eq $script:Net.pc) {
+        throw 'Другой компьютер не подключён. Откройте вкладку «Другой ПК» и укажите адрес и код доступа.'
+    }
+    return $script:Net.pc
+}
+
+function Get-DevicePlace($Phone) {
+    if ((Get-Prop $Phone 'kind' '') -eq 'net') { return 'на компьютере' }
+    return 'на телефоне'
+}
+
+function Join-RemotePath($Phone, [string]$Base, [string]$Name) {
+    if ((Get-Prop $Phone 'kind' '') -eq 'net') {
+        if ($Base -match '^[A-Za-z]:' -or $Base.Contains('\')) {
+            return ($Base.TrimEnd('\', '/') + '\' + $Name)
+        }
+        return ($Base.TrimEnd('/') + '/' + $Name)
+    }
+    return ($Base.TrimEnd('/') + '/' + $Name)
+}
+
+function Get-RemoteRealDir($Phone, [string]$Path) {
+    if ((Get-Prop $Phone 'kind' '') -eq 'net') {
+        $p = ([string]$Path).Trim()
+        if (-not $p -or $p.StartsWith('@')) { throw 'Откройте папку на другом компьютере (диск или «Домашнюю папку»)' }
+        return $p
+    }
+    return Get-AppRealDir $Path
+}
+
+function Get-NetBase([string]$Raw) {
+    $s = ([string]$Raw).Trim()
+    if (-not $s) { throw 'Укажите адрес другого компьютера (например, http://192.168.1.10:8770/w)' }
+    if ($s -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $s = 'http://' + $s }
+    $uri = $null
+    try { $uri = New-Object System.Uri($s) } catch { throw 'Некорректный адрес компьютера' }
+    if ($uri.Scheme -ne 'http' -and $uri.Scheme -ne 'https') { throw 'Некорректный адрес компьютера' }
+    $hostName = $uri.Host
+    if (-not $hostName) { throw 'Некорректный адрес компьютера' }
+    $port = 8770
+    if (-not $uri.IsDefaultPort) { $port = $uri.Port }
+    if ($port -lt 1 -or $port -gt 65535) { throw 'Некорректный адрес компьютера' }
+    return @{ base = ($uri.Scheme + '://' + $hostName + ':' + $port); host = $hostName; port = $port }
+}
+
+function Get-NetStatus {
+    if ($null -eq $script:Net.pc) { return @{ ok = $true; connected = $false } }
+    $pc = $script:Net.pc
+    $h = ''
+    $p = 8770
+    try { $u = New-Object System.Uri([string]$pc.url); $h = $u.Host; $p = $u.Port } catch { }
+    return @{ ok = $true; connected = $true; name = [string]$pc.name; host = $h; port = $p; url = [string]$pc.url }
+}
+
+function Disconnect-NetPc {
+    $script:Net.pc = $null
+    return @{ ok = $true }
+}
+
+function Connect-NetPc([string]$Url, [string]$Code) {
+    $info = Get-NetBase $Url
+    $c = ([string]$Code).Trim()
+    if ($c -notmatch '^\d{6}$') { throw 'Код доступа — 6 цифр с экрана проводника на другом компьютере' }
+    $target = $info.base + '/api/web/auth?code=' + [Uri]::EscapeDataString($c)
+    $req = [System.Net.HttpWebRequest]::Create($target)
+    $req.Method = 'POST'
+    $req.Timeout = 15000
+    $req.ReadWriteTimeout = 15000
+    $req.Proxy = $null
+    $req.ContentLength = 0
+    $resp = $null
+    try {
+        $rq = $req.GetRequestStream()
+        $rq.Close()
+        $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+    } catch {
+        $resp = Get-ErrorResponse $_
+    }
+    if ($null -eq $resp) { throw ('Не удалось подключиться к ' + $info.host + ':' + $info.port + ': нет ответа') }
+    $text = ''
+    try {
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $text = $reader.ReadToEnd()
+        $reader.Close()
+    } finally { try { $resp.Close() } catch { } }
+    $obj = $null
+    try { $obj = $text | ConvertFrom-Json } catch { }
+    if ($null -eq $obj -or -not (Get-Prop $obj 'ok' $false)) {
+        $err = 'Ошибка подключения'
+        if ($null -ne $obj) {
+            $e = [string](Get-Prop $obj 'error' '')
+            if ($e) { $err = $e }
+        }
+        throw $err
+    }
+    $token = [string](Get-Prop $obj 'token' '')
+    if (-not $token) { throw 'Другой компьютер не выдал токен доступа' }
+    $name = [string](Get-Prop $obj 'name' $info.host)
+    if (-not $name) { $name = $info.host }
+    $script:Net.pc = @{ url = $info.base; token = $token; name = $name; kind = 'net' }
+    return @{ ok = $true; name = $name; host = $info.host; port = $info.port; url = $info.base }
+}
+
 function Invoke-Dispatch([string]$Path, $Data) {
     switch ($Path) {
         '/api/local/list' { return Get-LocalList ([string](Get-Prop $Data 'path' '@home')) }
@@ -1487,7 +2204,19 @@ function Invoke-Dispatch([string]$Path, $Data) {
         '/api/app/connect' { return Connect-Saved ([string](Get-Prop $Data 'id' '')) }
         '/api/app/reconnect' { return Connect-Saved '' }
         '/api/app/forget' { return Invoke-Forget ([string](Get-Prop $Data 'id' '')) }
-        '/api/app/paste' { return Invoke-AppPaste $Data }
+        '/api/app/paste' {
+            $b = [string](Get-Prop $Data 'backend' 'app')
+            if ($b -eq 'net') { return Invoke-AppPaste $Data (Get-NetPhone) }
+            return Invoke-AppPaste $Data
+        }
+        '/api/share/status' { return Get-ShareStatus }
+        '/api/share/start' { return Start-Share }
+        '/api/share/stop' { return Stop-Share }
+        '/api/net/status' { return Get-NetStatus }
+        '/api/net/connect' {
+            return Connect-NetPc ([string](Get-Prop $Data 'url' '')) ([string](Get-Prop $Data 'code' ''))
+        }
+        '/api/net/disconnect' { return Disconnect-NetPc }
         '/api/phone/list' {
             return Invoke-PhoneList ([string](Get-Prop $Data 'backend' '')) ([string](Get-Prop $Data 'path' '@root'))
         }
@@ -1544,11 +2273,17 @@ function Handle-Client($Client) {
             }
         }
         $rawPath = $target
+        $queryStr = ''
         $q = $target.IndexOf('?')
-        if ($q -ge 0) { $rawPath = $target.Substring(0, $q) }
+        if ($q -ge 0) {
+            $rawPath = $target.Substring(0, $q)
+            $queryStr = $target.Substring($q + 1)
+        }
         try { $rawPath = [Uri]::UnescapeDataString($rawPath) } catch { }
+        $query = Parse-QueryString $queryStr
         $bodyText = ''
-        if ($headers.ContainsKey('content-length')) {
+        $isShareUpload = ($method -eq 'POST' -and $rawPath -eq '/api/upload')
+        if (-not $isShareUpload -and $headers.ContainsKey('content-length')) {
             $len = 0
             [void][int]::TryParse([string]$headers['content-length'], [ref]$len)
             if ($len -gt 4194304) {
@@ -1607,6 +2342,50 @@ function Handle-Client($Client) {
                 Send-Response $stream 200 'OK' 'text/html; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes((Get-PairPage $code))) @{}
                 return
             }
+            if ($rawPath -eq '/w' -or $rawPath -eq '/w/') {
+                if (-not $script:Share.enabled) {
+                    Send-Response $stream 404 'Not Found' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Доступ к компьютеру выключен')) @{}
+                    return
+                }
+                if (-not [System.IO.File]::Exists($WebHtmlPath)) {
+                    Send-Response $stream 500 'Internal Server Error' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Не найден файл веб‑страницы')) @{}
+                    return
+                }
+                $page = [System.IO.File]::ReadAllText($WebHtmlPath, [System.Text.Encoding]::UTF8)
+                Send-Response $stream 200 'OK' 'text/html; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($page)) @{}
+                return
+            }
+            if ($rawPath -eq '/api/info' -or $rawPath -eq '/api/list' -or $rawPath -eq '/api/size' -or $rawPath -eq '/api/file' -or $rawPath -eq '/api/zip') {
+                try {
+                    if (-not (Test-ShareToken $query $headers)) {
+                        Send-Json $stream @{ ok = $false; error = (Get-ShareDenyMessage) } 403
+                        return
+                    }
+                    if ($rawPath -eq '/api/info') {
+                        Send-Json $stream @{ ok = $true; name = (Get-ShareName); root = '@root'; version = 1 } 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/list') {
+                        Send-Json $stream (Get-ShareList ([string](Get-QueryParam $query 'path' '@root'))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/size') {
+                        Send-Json $stream (Get-ShareSize ([string](Get-QueryParam $query 'path' ''))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/file') {
+                        Send-ShareFile $stream ([string](Get-QueryParam $query 'path' '')) $method
+                        return
+                    }
+                    if ($rawPath -eq '/api/zip') {
+                        Send-ShareZip $stream $query
+                        return
+                    }
+                } catch {
+                    Send-Json $stream @{ ok = $false; error = $_.Exception.Message } 400
+                    return
+                }
+            }
             if (-not $isLocal) {
                 Send-Response $stream 404 'Not Found' 'text/plain; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes('Не найдено')) @{}
                 return
@@ -1656,6 +2435,46 @@ function Handle-Client($Client) {
                 }
                 return
             }
+            if ($rawPath -eq '/api/web/auth') {
+                $res = Invoke-ShareAuth ([string](Get-QueryParam $query 'code' '')) $remote
+                Send-Json $stream $res.obj $res.status
+                return
+            }
+            if ($rawPath -eq '/api/mkdir' -or $rawPath -eq '/api/rename' -or $rawPath -eq '/api/delete' -or $rawPath -eq '/api/move' -or $rawPath -eq '/api/copy' -or $rawPath -eq '/api/upload') {
+                try {
+                    if (-not (Test-ShareToken $query $headers)) {
+                        Send-Json $stream @{ ok = $false; error = (Get-ShareDenyMessage) } 403
+                        return
+                    }
+                    if ($rawPath -eq '/api/mkdir') {
+                        Send-Json $stream (Invoke-ShareMkdir ([string](Get-QueryParam $query 'path' '')) ([string](Get-QueryParam $query 'name' ''))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/rename') {
+                        Send-Json $stream (Invoke-ShareRename ([string](Get-QueryParam $query 'path' '')) ([string](Get-QueryParam $query 'new_name' ''))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/delete') {
+                        Send-Json $stream (Invoke-ShareDelete (Get-QueryList $query 'path')) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/move') {
+                        Send-Json $stream (Invoke-ShareTransfer 'move' (Get-QueryList $query 'path') ([string](Get-QueryParam $query 'dest_dir' ''))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/copy') {
+                        Send-Json $stream (Invoke-ShareTransfer 'copy' (Get-QueryList $query 'path') ([string](Get-QueryParam $query 'dest_dir' ''))) 200
+                        return
+                    }
+                    if ($rawPath -eq '/api/upload') {
+                        Send-Json $stream (Invoke-ShareUpload $stream $query $headers) 200
+                        return
+                    }
+                } catch {
+                    Send-Json $stream @{ ok = $false; error = $_.Exception.Message } 400
+                    return
+                }
+            }
             if (-not $isLocal) {
                 Send-Json $stream @{ ok = $false; error = 'Нет доступа' } 403
                 return
@@ -1698,6 +2517,10 @@ foreach ($required in @('explorer.html', 'qrcode.js')) {
         Write-Host ('Не найден файл интерфейса: ' + (Join-Path $StaticDir $required))
         exit 1
     }
+}
+if (-not [System.IO.File]::Exists($WebHtmlPath)) {
+    Write-Host ('Не найден файл веб‑режима: ' + $WebHtmlPath)
+    exit 1
 }
 
 $script:Token = New-RandomHex 18

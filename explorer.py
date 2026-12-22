@@ -32,6 +32,7 @@ import time
 import urllib.parse
 import uuid
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -85,6 +86,12 @@ APP_STATE = {
 }
 PAIR_TTL = 900
 AUTO_DELAY = 3.0
+
+SHARE_LOCK = threading.Lock()
+SHARE_STATE = {"enabled": False, "code": "", "token": "", "fails": {}}
+NET_LOCK = threading.Lock()
+NET_STATE = {"pc": None}
+WEB_HTML = BASE_DIR / "android" / "app" / "assets" / "web.html"
 
 
 def lan_addresses():
@@ -1528,6 +1535,36 @@ def _app_real_dir(path):
     return posixpath.normpath(path)
 
 
+def _is_net_phone(phone):
+    return bool(phone and phone.get("kind") == "net")
+
+
+def _device_place(phone):
+    return "на компьютере" if _is_net_phone(phone) else "на телефоне"
+
+
+def _device_noun(phone):
+    return "Компьютер" if _is_net_phone(phone) else "Телефон"
+
+
+def _remote_real_dir(phone, path):
+    if _is_net_phone(phone):
+        p = str(path or "").strip()
+        if not p or p.startswith("@"):
+            raise UserError("Откройте папку на другом компьютере (диск или «Домашнюю папку»)")
+        return p
+    return _app_real_dir(path)
+
+
+def _join_remote(phone, base, name):
+    if _is_net_phone(phone):
+        b = str(base)
+        if (len(b) >= 2 and b[1] == ":") or "\\" in b:
+            return b.rstrip("\\/") + "\\" + name
+        return b.rstrip("/") + "/" + name
+    return posixpath.join(base, name)
+
+
 def app_json(phone, method, endpoint, params=None, timeout=25):
     items = list(params or [])
     items.append(("token", phone["token"]))
@@ -1553,6 +1590,11 @@ def app_json(phone, method, endpoint, params=None, timeout=25):
             if attempt == 0 and had:
                 attempt += 1
                 continue
+            if _is_net_phone(phone):
+                raise UserError(
+                    f"Компьютер не отвечает ({_app_error_text(exc)}). Проверьте, что на том компьютере "
+                    "запущен проводник faylik с включённым доступом и устройства в одной сети."
+                )
             raise UserError(
                 f"Телефон не отвечает ({_app_error_text(exc)}). Проверьте, что приложение faylik открыто "
                 "и телефон в той же сети Wi‑Fi."
@@ -1560,14 +1602,14 @@ def app_json(phone, method, endpoint, params=None, timeout=25):
     try:
         obj = json.loads(data.decode("utf-8"))
     except Exception:
-        raise UserError("Телефон вернул непонятный ответ")
+        raise UserError(f"{_device_noun(phone)} вернул непонятный ответ")
     if not obj.get("ok"):
         raise UserError(str(obj.get("error") or "Ошибка на телефоне"))
     return obj
 
 
-def app_list(path):
-    phone = app_phone()
+def app_list(path, phone=None):
+    phone = phone or app_phone()
     data = app_json(phone, "GET", "/api/list", [("path", path)])
     entries = []
     for e in data.get("entries") or []:
@@ -1591,31 +1633,31 @@ def app_list(path):
     return result
 
 
-def app_mkdir(path, name):
+def app_mkdir(path, name, phone=None):
     name = validate_remote_name(name)
-    phone = app_phone()
-    target = _app_real_dir(path)
+    phone = phone or app_phone()
+    target = _remote_real_dir(phone, path)
     data = app_json(phone, "POST", "/api/mkdir", [("path", target), ("name", name)])
     return {"ok": True, "path": data.get("path") or ""}
 
 
-def app_rename(path, new_name):
+def app_rename(path, new_name, phone=None):
     new_name = validate_remote_name(new_name)
-    phone = app_phone()
-    target = _app_real_dir(path)
+    phone = phone or app_phone()
+    target = _remote_real_dir(phone, path)
     app_json(phone, "POST", "/api/rename", [("path", target), ("new_name", new_name)])
     return {"ok": True}
 
 
-def app_delete(dir_path, names):
+def app_delete(dir_path, names, phone=None):
     if not isinstance(names, list) or not names:
         raise UserError("Ничего не выбрано")
-    base = _app_real_dir(dir_path)
-    phone = app_phone()
+    phone = phone or app_phone()
+    base = _remote_real_dir(phone, dir_path)
     params = []
     for name in names:
         name = validate_remote_name(name)
-        params.append(("path", posixpath.join(base, name)))
+        params.append(("path", _join_remote(phone, base, name)))
     app_json(phone, "POST", "/api/delete", params, timeout=120)
     return {"ok": True}
 
@@ -1657,7 +1699,7 @@ def _app_upload_conflicts(phone, dest, files):
     for src, rel in files:
         remote_dir = dest
         for part in rel[:-1]:
-            remote_dir = posixpath.join(remote_dir, part)
+            remote_dir = _join_remote(phone, remote_dir, part)
         info = cache.get(remote_dir)
         if info is None:
             info = {}
@@ -1728,7 +1770,7 @@ def _app_upload_one(job, abort, phone, src_path, remote_dir, name, size):
         try:
             obj = json.loads(data.decode("utf-8"))
         except Exception:
-            raise UserError(f"Телефон вернул непонятный ответ при отправке «{name}»")
+            raise UserError(f"{_device_noun(phone)} вернул непонятный ответ при отправке «{name}»")
         if not obj.get("ok"):
             raise UserError(str(obj.get("error") or f"Не удалось отправить «{name}»"))
         job_add(job, done=1)
@@ -1736,7 +1778,7 @@ def _app_upload_one(job, abort, phone, src_path, remote_dir, name, size):
 
 
 def app_upload_job(job, phone, files, dest_dir):
-    dest = _app_real_dir(dest_dir)
+    dest = _remote_real_dir(phone, dest_dir)
     made = set()
     tasks = []
     total_bytes = 0
@@ -1747,16 +1789,17 @@ def app_upload_job(job, phone, files, dest_dir):
             raise UserError(f"Не удалось прочитать «{rel[-1]}»: {exc}")
         remote_dir = dest
         for part in rel[:-1]:
-            remote_dir = posixpath.join(remote_dir, part)
+            remote_dir = _join_remote(phone, remote_dir, part)
             if remote_dir not in made:
+                parent_dir, base_name = _phone_split(remote_dir)
                 try:
                     app_json(phone, "POST", "/api/mkdir", [
-                        ("path", posixpath.dirname(remote_dir)),
-                        ("name", posixpath.basename(remote_dir)),
+                        ("path", parent_dir),
+                        ("name", base_name),
                     ])
                 except UserError as exc:
                     if "Уже существует" not in str(exc):
-                        raise UserError(f"Не удалось создать папку «{part}» на телефоне: {exc}")
+                        raise UserError(f"Не удалось создать папку «{part}» {_device_place(phone)}: {exc}")
                 made.add(remote_dir)
         tasks.append((str(src), remote_dir, rel[-1], size))
         total_bytes += size
@@ -1887,6 +1930,8 @@ def _phone_split(path):
     parent = clean[:idx]
     if not parent and clean.startswith("/"):
         parent = "/"
+    if len(parent) == 2 and parent[1] == ":":
+        parent += "\\"
     return parent, clean[idx + 1:]
 
 
@@ -1904,18 +1949,18 @@ def _app_path_is_dir(phone, path):
     return None
 
 
-def app_transfer(op, items, dest_dir, on_conflict="copy"):
+def app_transfer(op, items, dest_dir, on_conflict="copy", phone=None):
     if op not in ("copy", "move"):
         raise UserError("Неизвестная операция")
-    phone = app_phone()
-    dest = _app_real_dir(dest_dir)
+    phone = phone or app_phone()
+    dest = _remote_real_dir(phone, dest_dir)
     if not isinstance(items, list) or not items:
         raise UserError("Ничего не выбрано")
     paths = []
     for raw in items:
         p = str(raw or "").strip()
         if not p or p.startswith("@"):
-            raise UserError("Некорректный путь на телефоне")
+            raise UserError(f"Некорректный путь {_device_place(phone)}")
         paths.append(p)
     mode = _norm_conflict(on_conflict)
     try:
@@ -1958,8 +2003,8 @@ def app_transfer(op, items, dest_dir, on_conflict="copy"):
                     by_base[base] = p
             for name, p in by_base.items():
                 if _app_path_is_dir(phone, p) is False:
-                    raise UserError(f"Не удалось заменить «{name}»: на телефоне уже есть папка с таким именем")
-        del_params = [("path", posixpath.join(dest, name)) for name in conflicts]
+                    raise UserError(f"Не удалось заменить «{name}»: {_device_place(phone)} уже есть папка с таким именем")
+        del_params = [("path", _join_remote(phone, dest, name)) for name in conflicts]
         if del_params:
             app_json(phone, "POST", "/api/delete", del_params, timeout=120)
     processed = 0
@@ -1976,8 +2021,8 @@ def app_transfer(op, items, dest_dir, on_conflict="copy"):
 
 
 def delete_phone_sources(backend, items, source_dir=""):
-    if backend == "app":
-        phone = app_phone()
+    if backend in ("app", "net"):
+        phone = net_phone() if backend == "net" else app_phone()
         params = []
         for it in items:
             path = str(it.get("path") or "")
@@ -2008,9 +2053,9 @@ def delete_phone_sources(backend, items, source_dir=""):
 
 def phone_size(backend, path):
     path = str(path or "").strip()
-    if backend == "app":
-        target = _app_real_dir(path)
-        phone = app_phone()
+    if backend in ("app", "net"):
+        phone = net_phone() if backend == "net" else app_phone()
+        target = _remote_real_dir(phone, path)
         data = app_json(phone, "GET", "/api/size", [("path", target)], timeout=300)
         return {
             "ok": True,
@@ -2071,6 +2116,8 @@ def phone_list(backend, path):
         return {"ok": True, "path": path, "entries": entries}
     if backend == "app":
         return app_list(str(path or "@root"))
+    if backend == "net":
+        return app_list(str(path or "@root"), net_phone())
     raise UserError("Неизвестный способ подключения")
 
 
@@ -2094,6 +2141,8 @@ def phone_mkdir(backend, path, name):
         return {"ok": True}
     if backend == "app":
         return app_mkdir(path, name)
+    if backend == "net":
+        return app_mkdir(path, name, net_phone())
     raise UserError("Неизвестный способ подключения")
 
 
@@ -2121,6 +2170,8 @@ def phone_rename(backend, path, new_name):
         raise UserError("Переименование по USB (MTP) недоступно — переименуйте на телефоне или работайте через Wi‑Fi (FTP)")
     if backend == "app":
         return app_rename(path, new_name)
+    if backend == "net":
+        return app_rename(path, new_name, net_phone())
     raise UserError("Неизвестный способ подключения")
 
 
@@ -2141,7 +2192,491 @@ def phone_delete(backend, dir_path, names):
         return {"ok": True}
     if backend == "app":
         return app_delete(dir_path, names)
+    if backend == "net":
+        return app_delete(dir_path, names, net_phone())
     raise UserError("Неизвестный способ подключения")
+
+
+# --------------------------------------------------------------------------
+# Общий доступ к компьютеру (веб‑режим для других устройств и вкладка «Другой ПК»)
+# --------------------------------------------------------------------------
+
+def computer_name():
+    try:
+        name = socket.gethostname().strip()
+    except OSError:
+        name = ""
+    return name or "Компьютер"
+
+
+def share_public_urls(server):
+    urls = []
+    for base in getattr(server, "base_urls", []) or []:
+        if "127.0.0.1" in base or "localhost" in base:
+            continue
+        urls.append(base.rstrip("/") + "/w")
+    return urls
+
+
+def share_status(server):
+    with SHARE_LOCK:
+        enabled = bool(SHARE_STATE["enabled"])
+        code = SHARE_STATE["code"] if enabled else ""
+    return {
+        "ok": True,
+        "enabled": enabled,
+        "code": code,
+        "urls": share_public_urls(server),
+        "name": computer_name(),
+        "port": server.server_address[1],
+    }
+
+
+def share_start(server):
+    with SHARE_LOCK:
+        if not SHARE_STATE["enabled"]:
+            SHARE_STATE["enabled"] = True
+            SHARE_STATE["code"] = f"{secrets.randbelow(1000000):06d}"
+            SHARE_STATE["token"] = secrets.token_urlsafe(18)
+            SHARE_STATE["fails"] = {}
+    return share_status(server)
+
+
+def share_stop(server):
+    with SHARE_LOCK:
+        SHARE_STATE["enabled"] = False
+        SHARE_STATE["code"] = ""
+        SHARE_STATE["token"] = ""
+        SHARE_STATE["fails"] = {}
+    return share_status(server)
+
+
+def share_auth(code, ip):
+    now = time.time()
+    with SHARE_LOCK:
+        if not SHARE_STATE["enabled"]:
+            return 404, {"ok": False, "error": "Доступ к компьютеру выключен"}
+        rec = SHARE_STATE["fails"].get(ip)
+        if rec and rec.get("until", 0.0) > now:
+            wait = int(rec["until"] - now) + 1
+            return 429, {"ok": False, "error": f"Слишком много попыток. Подождите {wait} с."}
+        given = str(code or "").strip()
+        expected = SHARE_STATE["code"]
+        if not expected or not hmac.compare_digest(expected.encode("utf-8"), given.encode("utf-8")):
+            if not rec or now - rec.get("since", now) > 600:
+                rec = {"count": 0, "until": 0.0, "since": now}
+            rec["count"] = int(rec.get("count", 0)) + 1
+            if rec["count"] >= 5:
+                rec["until"] = now + 60.0
+                rec["count"] = 0
+            SHARE_STATE["fails"][ip] = rec
+            return 403, {"ok": False, "error": "Неверный код доступа"}
+        SHARE_STATE["fails"].pop(ip, None)
+        return 200, {"ok": True, "token": SHARE_STATE["token"], "name": computer_name()}
+
+
+def _is_share_temp(name):
+    return name.startswith(".") and name.endswith(".part")
+
+
+def _share_norm(path):
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _share_within(child, root):
+    c = _share_norm(child)
+    r = _share_norm(root)
+    if c == r:
+        return True
+    if not r.endswith(os.sep):
+        r += os.sep
+    return c.startswith(r)
+
+
+def _share_roots():
+    roots = []
+    for d in list_drives():
+        try:
+            roots.append(Path(d).resolve())
+        except OSError:
+            continue
+    try:
+        home = Path.home().resolve()
+    except OSError:
+        home = None
+    if home is not None and home.is_dir():
+        roots.append(home)
+    return roots
+
+
+def _share_is_allowed(path):
+    try:
+        p = Path(path)
+    except (TypeError, ValueError):
+        return False
+    for root in _share_roots():
+        if _share_within(p, root):
+            return True
+    return False
+
+
+def _share_is_root(path):
+    try:
+        p = Path(path)
+    except (TypeError, ValueError):
+        return False
+    norm = _share_norm(p)
+    for root in _share_roots():
+        if norm == _share_norm(root):
+            return True
+    return False
+
+
+def _share_resolve(raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        raise UserError("Не указан путь")
+    try:
+        p = Path(raw).resolve()
+    except (OSError, ValueError):
+        raise UserError("Некорректный путь")
+    if not _share_is_allowed(p):
+        raise UserError("Путь вне общего доступа")
+    return p
+
+
+def _share_clean_name(raw):
+    s = str(raw or "").replace("\\", "/").rsplit("/", 1)[-1]
+    s = "".join(ch for ch in s if ch >= " " and ch != "\x7f")
+    s = "".join("_" if ch in '<>:"|?*' else ch for ch in s).strip().rstrip(". ")
+    if not s or s in (".", ".."):
+        raise UserError("Недопустимое имя")
+    stem, dot, ext = s.rpartition(".")
+    if not dot:
+        stem, ext = s, ""
+    if stem.split(".")[0].upper() in RESERVED_NAMES:
+        stem = "_" + stem
+    return f"{stem}.{ext}" if dot else stem
+
+
+def _share_disk_info(path):
+    try:
+        usage = shutil.disk_usage(str(path))
+        return int(usage.total), int(usage.free)
+    except OSError:
+        return None
+
+
+def share_root_entries():
+    entries = []
+    for root in list_drives():
+        item = {"name": drive_label(root), "path": root, "is_dir": True, "size": 0, "mtime": 0}
+        info = _share_disk_info(root)
+        if info:
+            item["total"], item["free"] = info
+        entries.append(item)
+    try:
+        home = Path.home()
+        home_ok = home.is_dir()
+    except OSError:
+        home_ok = False
+    if home_ok:
+        item = {"name": "Домашняя папка", "path": str(home), "is_dir": True, "size": 0, "mtime": 0}
+        info = _share_disk_info(str(home))
+        if info:
+            item["total"], item["free"] = info
+        entries.append(item)
+    return entries
+
+
+def share_list(raw_path):
+    p = str(raw_path or "").strip()
+    if not p or p == "@root":
+        return {"ok": True, "path": "@root", "entries": share_root_entries()}
+    path = _share_resolve(p)
+    if not path.is_dir():
+        raise UserError("Это не папка")
+    entries = []
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                if _is_share_temp(entry.name):
+                    continue
+                try:
+                    st = entry.stat()
+                    is_dir = entry.is_dir()
+                except OSError:
+                    continue
+                entries.append({
+                    "name": entry.name,
+                    "path": str(Path(entry.path)),
+                    "is_dir": is_dir,
+                    "size": 0 if is_dir else int(st.st_size),
+                    "mtime": int(st.st_mtime),
+                })
+    except PermissionError:
+        raise UserError("Нет доступа к папке")
+    except OSError as exc:
+        raise UserError(f"Не удалось прочитать папку: {exc}")
+    entries.sort(key=lambda e: (not e["is_dir"], e["name"].casefold()))
+    result = {"ok": True, "path": str(path), "entries": entries}
+    info = _share_disk_info(path)
+    if info:
+        result["total"], result["free"] = info
+    return result
+
+
+def share_size(raw_path):
+    path = _share_resolve(raw_path)
+    if path.is_file():
+        return {"ok": True, "size": path.stat().st_size, "files": 1, "dirs": 0}
+    if not path.is_dir():
+        raise UserError("Не найдено")
+    size = 0
+    files = 0
+    dirs = 0
+    stack = [path]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if _is_share_temp(entry.name):
+                        continue
+                    try:
+                        if entry.is_dir():
+                            dirs += 1
+                            stack.append(Path(entry.path))
+                        elif entry.is_file():
+                            files += 1
+                            size += entry.stat().st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return {"ok": True, "size": size, "files": files, "dirs": dirs}
+
+
+def share_mkdir(raw_path, raw_name):
+    name = _share_clean_name(raw_name)
+    parent = _share_resolve(raw_path)
+    if not parent.is_dir():
+        raise UserError("Папка недоступна")
+    target = parent / name
+    if target.exists():
+        raise UserError("Уже существует")
+    try:
+        target.mkdir()
+    except OSError:
+        raise UserError("Не удалось создать папку")
+    return {"ok": True, "path": str(target)}
+
+
+def share_rename(raw_path, raw_name):
+    src = _share_resolve(raw_path)
+    if not src.exists():
+        raise UserError("Не найдено")
+    if _share_is_root(src):
+        raise UserError("Нельзя переименовать корень диска")
+    name = _share_clean_name(raw_name)
+    target = src.parent / name
+    if _share_norm(target) == _share_norm(src):
+        return {"ok": True}
+    if target.exists():
+        raise UserError("Уже существует")
+    try:
+        src.rename(target)
+    except OSError:
+        raise UserError("Не удалось переименовать")
+    return {"ok": True}
+
+
+def share_delete(paths):
+    if not isinstance(paths, list) or not paths:
+        raise UserError("Ничего не выбрано")
+    deleted = 0
+    for raw in paths:
+        f = _share_resolve(raw)
+        if _share_is_root(f):
+            raise UserError("Нельзя удалить корень диска")
+        if not f.exists():
+            continue
+        try:
+            if f.is_dir():
+                shutil.rmtree(f)
+            else:
+                f.unlink()
+        except (OSError, shutil.Error):
+            raise UserError(f"Не удалось удалить: {f.name}")
+        deleted += 1
+    return {"ok": True, "deleted": deleted}
+
+
+def share_transfer(op, paths, dest_raw):
+    if op not in ("move", "copy"):
+        raise UserError("Неизвестная операция")
+    if not isinstance(paths, list) or not paths:
+        raise UserError("Ничего не выбрано")
+    if not str(dest_raw or "").strip():
+        raise UserError("Не указана папка назначения")
+    dest_dir = _share_resolve(dest_raw)
+    if not dest_dir.is_dir():
+        raise UserError("Папка назначения недоступна")
+    dest_norm = _share_norm(dest_dir)
+    processed = 0
+    for raw in paths:
+        src = _share_resolve(raw)
+        if not src.exists():
+            raise UserError(f"Не найдено: {src.name}")
+        if _share_is_root(src):
+            raise UserError("Нельзя перенести корень диска")
+        if _share_norm(src.parent) == dest_norm:
+            continue
+        if src.is_dir() and _share_within(dest_dir, src):
+            raise UserError(f"Нельзя скопировать папку внутрь себя: {src.name}")
+        target = dest_dir / unique_local_name(dest_dir, src.name)
+        try:
+            if op == "move":
+                shutil.move(str(src), str(target))
+            elif src.is_dir():
+                shutil.copytree(src, target)
+            else:
+                shutil.copy2(src, target)
+        except (OSError, shutil.Error):
+            raise UserError(f"Не удалось {'переместить' if op == 'move' else 'скопировать'}: {src.name}")
+        processed += 1
+    return {"ok": True, "processed": processed}
+
+
+def _share_unique_zip_base(used, name):
+    candidate = name
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    i = 1
+    while candidate.casefold() in used:
+        candidate = f"{stem} ({i}).{ext}" if dot else f"{stem} ({i})"
+        i += 1
+    used.add(candidate.casefold())
+    return candidate
+
+
+def _share_zip_add(zf, path, arcname):
+    try:
+        rp = path.resolve()
+    except OSError:
+        return
+    if not _share_is_allowed(rp):
+        return
+    if path.is_dir():
+        try:
+            zf.write(str(path), arcname)
+        except OSError:
+            return
+        try:
+            kids = sorted((k for k in path.iterdir() if not _is_share_temp(k.name)),
+                          key=lambda k: k.name.casefold())
+        except OSError:
+            kids = []
+        for kid in kids:
+            _share_zip_add(zf, kid, arcname.rstrip("/") + "/" + kid.name)
+    elif path.is_file():
+        try:
+            zf.write(str(path), arcname)
+        except OSError:
+            pass
+
+
+def net_phone():
+    with NET_LOCK:
+        pc = NET_STATE["pc"]
+    if not pc:
+        raise UserError("Другой компьютер не подключён. Откройте вкладку «Другой ПК» и укажите адрес и код доступа.")
+    return pc
+
+
+def net_status():
+    with NET_LOCK:
+        pc = NET_STATE["pc"]
+    if not pc:
+        return {"ok": True, "connected": False}
+    parts = urllib.parse.urlsplit(pc["url"])
+    return {
+        "ok": True,
+        "connected": True,
+        "name": pc.get("name") or "",
+        "host": parts.hostname or "",
+        "port": parts.port or 8770,
+        "url": pc["url"],
+    }
+
+
+def net_disconnect():
+    with NET_LOCK:
+        old = NET_STATE["pc"]
+        NET_STATE["pc"] = None
+    if old:
+        _app_drop_conn(old)
+    return {"ok": True}
+
+
+def _net_url(raw):
+    s = str(raw or "").strip()
+    if not s:
+        raise UserError("Укажите адрес другого компьютера (например, http://192.168.1.10:8770/w)")
+    if "://" not in s:
+        s = "http://" + s
+    try:
+        parts = urllib.parse.urlsplit(s)
+        host = parts.hostname
+        port = parts.port or 8770
+    except ValueError:
+        raise UserError("Некорректный адрес компьютера")
+    if parts.scheme not in ("http", "https") or not host or not (0 < port < 65536):
+        raise UserError("Некорректный адрес компьютера")
+    host_part = f"[{host}]" if ":" in host else host
+    return f"{parts.scheme}://{host_part}:{port}", host, port
+
+
+def net_connect(raw_url, raw_code):
+    base, host, port = _net_url(raw_url)
+    code = str(raw_code or "").strip()
+    if not re.fullmatch(r"\d{6}", code):
+        raise UserError("Код доступа — 6 цифр с экрана проводника на другом компьютере")
+    parts = urllib.parse.urlsplit(base)
+    conn = None
+    try:
+        cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+        conn = cls(parts.hostname, parts.port, timeout=15)
+        conn.request("POST", "/api/web/auth?" + urllib.parse.urlencode([("code", code)]))
+        resp = conn.getresponse()
+        status = resp.status
+        body = resp.read()
+    except (OSError, http.client.HTTPException) as exc:
+        raise UserError(f"Не удалось подключиться к {host}:{port}: {_app_error_text(exc)}")
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    try:
+        obj = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise UserError("Другой компьютер вернул непонятный ответ")
+    if not obj.get("ok"):
+        raise UserError(str(obj.get("error") or f"Ошибка подключения ({status})"))
+    token = str(obj.get("token") or "")
+    if not token:
+        raise UserError("Другой компьютер не выдал токен доступа")
+    name = str(obj.get("name") or host)
+    pc = {"url": base, "token": token, "name": name, "kind": "net"}
+    with NET_LOCK:
+        old = NET_STATE["pc"]
+        NET_STATE["pc"] = pc
+    if old:
+        _app_drop_conn(old)
+    return {"ok": True, "name": name, "host": host, "port": port, "url": base}
 
 
 # --------------------------------------------------------------------------
@@ -2415,7 +2950,7 @@ def start_transfer(data):
     cut = bool(data.get("cut"))
     if not isinstance(items, list) or not items:
         raise UserError("Ничего не выбрано")
-    if backend not in ("ftp", "mtp", "app"):
+    if backend not in ("ftp", "mtp", "app", "net"):
         raise UserError("Неизвестный способ подключения")
 
     if op == "to_phone":
@@ -2428,9 +2963,9 @@ def start_transfer(data):
                 raise UserError("Нет файлов для копирования")
             job = new_job("to_phone", len(files))
             run_job(job, ftp_upload_job, creds, files, dest, cleanup=cleanup_local)
-        elif backend == "app":
-            phone = app_phone()
-            dest = _app_real_dir(dest)
+        elif backend in ("app", "net"):
+            phone = net_phone() if backend == "net" else app_phone()
+            dest = _remote_real_dir(phone, dest)
             files = expand_local_items(local_paths)
             if not files:
                 raise UserError("Нет файлов для копирования")
@@ -2448,7 +2983,7 @@ def start_transfer(data):
                     for src, rel in files:
                         remote_dir = dest
                         for part in rel[:-1]:
-                            remote_dir = posixpath.join(remote_dir, part)
+                            remote_dir = _join_remote(phone, remote_dir, part)
                         if (remote_dir, rel[-1]) in bad:
                             bad_srcs.append(src)
                             continue
@@ -2468,8 +3003,8 @@ def start_transfer(data):
                     params = []
                     for c in conflicts:
                         if c.get("is_dir"):
-                            raise UserError(f"Не удалось заменить «{c['display']}»: на телефоне уже есть папка с таким именем")
-                        params.append(("path", posixpath.join(c["dir"], c["name"])))
+                            raise UserError(f"Не удалось заменить «{c['display']}»: {_device_place(phone)} уже есть папка с таким именем")
+                        params.append(("path", _join_remote(phone, c["dir"], c["name"])))
                     if params:
                         app_json(phone, "POST", "/api/delete", params, timeout=120)
             job = new_job("to_phone", len(files))
@@ -2500,11 +3035,14 @@ def start_transfer(data):
             cleanup = (lambda its=items: delete_phone_sources("ftp", its, "")) if cut else None
             job = new_job("to_pc", 0)
             run_job(job, ftp_download_job, creds, items, str(destp), cleanup=cleanup)
-        elif backend == "app":
-            phone = app_phone()
+        elif backend in ("app", "net"):
+            phone = net_phone() if backend == "net" else app_phone()
             for it in items:
                 if str(it.get("path") or "").startswith("@"):
-                    raise UserError("Откройте папку внутри памяти телефона — корень скачать нельзя")
+                    root_msg = ("Откройте папку на другом компьютере — корень скачать нельзя"
+                                if backend == "net" else
+                                "Откройте папку внутри памяти телефона — корень скачать нельзя")
+                    raise UserError(root_msg)
             mode = _norm_conflict(data.get("on_conflict"))
             dirs, files = app_collect(phone, items)
             taken_local = {}
@@ -2528,7 +3066,7 @@ def start_transfer(data):
                 files = kept
             cleanup = None
             if cut and not skipped:
-                cleanup = lambda its=items: delete_phone_sources("app", its, "")
+                cleanup = lambda its=items, b=backend: delete_phone_sources(b, its, "")
             job = new_job("to_pc", 0)
             run_job(job, app_download_job, phone, items, str(destp), dirs, files, mode, cleanup=cleanup)
             result = {"ok": True, "job": job["id"]}
@@ -2614,6 +3152,213 @@ class Handler(BaseHTTPRequestHandler):
         host = self.client_address[0]
         return host in ("127.0.0.1", "::1") or host.startswith("::ffff:127.")
 
+    def _share_enabled(self):
+        with SHARE_LOCK:
+            return bool(SHARE_STATE["enabled"])
+
+    def _share_token_ok(self, query):
+        given = (query.get("token") or [None])[0]
+        if given is None:
+            given = self.headers.get("X-Token")
+        if not given:
+            return False
+        with SHARE_LOCK:
+            if not SHARE_STATE["enabled"]:
+                return False
+            token = SHARE_STATE["token"]
+        return hmac.compare_digest(str(given), token)
+
+    def _share_deny(self):
+        msg = "Нет доступа" if self._share_enabled() else "Доступ к компьютеру выключен"
+        return self._json({"ok": False, "error": msg}, 403)
+
+    def _share_page(self):
+        if not self._share_enabled():
+            return self._send(404, "Доступ к компьютеру выключен")
+        if not WEB_HTML.is_file():
+            return self._send(500, "Не найден файл веб‑страницы")
+        return self._send(200, WEB_HTML.read_text(encoding="utf-8"), "text/html; charset=utf-8")
+
+    def _share_file(self, raw_path):
+        f = _share_resolve(raw_path)
+        if not f.is_file():
+            raise UserError("Файл не найден")
+        size = f.stat().st_size
+        name = f.name
+        try:
+            fh = open(f, "rb")
+        except OSError:
+            raise UserError("Не удалось открыть файл")
+        ascii_name = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in name) or "file"
+        enc = urllib.parse.quote(name, safe="")
+        disposition = "attachment; filename=\"" + ascii_name + "\"; filename*=UTF-8''" + enc
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", disposition)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            with fh:
+                while True:
+                    chunk = fh.read(CHUNK)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+
+    def _share_zip(self, query):
+        paths = query.get("path") or []
+        if not paths:
+            raise UserError("Ничего не выбрано")
+        items = []
+        for raw in paths:
+            f = _share_resolve(raw)
+            if not f.exists():
+                raise UserError(f"Не найдено: {f.name}")
+            items.append(f)
+        zip_name = str((query.get("name") or [""])[0]).strip()
+        if not zip_name:
+            if len(items) == 1:
+                one = items[0]
+                if one.is_dir():
+                    zip_name = one.name + ".zip"
+                else:
+                    stem = one.name[:-4] if one.name.lower().endswith(".zip") else one.name
+                    zip_name = stem + ".zip"
+            else:
+                zip_name = "faylik-files.zip"
+        else:
+            zip_name = _share_clean_name(zip_name)
+            if not zip_name.lower().endswith(".zip"):
+                zip_name += ".zip"
+        ascii_name = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in zip_name) or "file.zip"
+        enc = urllib.parse.quote(zip_name, safe="")
+        disposition = "attachment; filename=\"" + ascii_name + "\"; filename*=UTF-8''" + enc
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", disposition)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            zf = zipfile.ZipFile(self.wfile, "w", zipfile.ZIP_DEFLATED)
+            used = set()
+            for f in items:
+                _share_zip_add(zf, f, _share_unique_zip_base(used, f.name))
+            zf.close()
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def _share_upload(self, query):
+        raw_path = (query.get("path") or [""])[0]
+        raw_name = (query.get("name") or [""])[0]
+        overwrite = str((query.get("overwrite") or [""])[0]).lower() in ("1", "true")
+        cl = self.headers.get("Content-Length")
+        if cl is None:
+            raise UserError("Не передан размер файла")
+        try:
+            length = int(cl)
+        except ValueError:
+            raise UserError("Некорректный размер файла")
+        if length < 0:
+            raise UserError("Некорректный размер файла")
+        dirp = _share_resolve(raw_path)
+        if not dirp.is_dir():
+            raise UserError("Папка недоступна")
+        name = _share_clean_name(raw_name)
+        target = dirp / name
+        if overwrite and target.is_dir():
+            raise UserError("На компьютере уже есть папка с таким именем: " + name)
+        tmp = dirp / f".{uuid.uuid4().hex}.part"
+        received = 0
+        ok = False
+        try:
+            with open(tmp, "wb") as fh:
+                while received < length:
+                    chunk = self.rfile.read(min(CHUNK, length - received))
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    received += len(chunk)
+            if received != length:
+                raise UserError("Передача прервалась, файл не сохранён")
+            if overwrite:
+                final = target
+            else:
+                final = dirp / unique_local_name(dirp, name)
+            os.replace(tmp, final)
+            ok = True
+            return {"ok": True, "name": final.name, "size": length}
+        except OSError:
+            raise UserError("Не удалось сохранить файл")
+        finally:
+            if not ok:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _share_get(self, raw):
+        query = urllib.parse.parse_qs(raw.query)
+        path = raw.path
+        if path == "/api/info":
+            if not self._share_token_ok(query):
+                return self._share_deny()
+            return self._json({"ok": True, "name": computer_name(), "root": "@root", "version": 1})
+        if not self._share_token_ok(query):
+            return self._share_deny()
+        try:
+            if path == "/api/list":
+                return self._json(share_list((query.get("path") or ["@root"])[0]))
+            if path == "/api/size":
+                return self._json(share_size((query.get("path") or [""])[0]))
+            if path == "/api/file":
+                return self._share_file((query.get("path") or [""])[0])
+            if path == "/api/zip":
+                return self._share_zip(query)
+        except UserError as exc:
+            return self._json({"ok": False, "error": str(exc)}, 400)
+        except Exception as exc:
+            return self._json({"ok": False, "error": f"Внутренняя ошибка: {exc}"}, 500)
+        return self._json({"ok": False, "error": "Неизвестный запрос"}, 404)
+
+    def _share_post(self, raw):
+        query = urllib.parse.parse_qs(raw.query)
+        path = raw.path
+        if path == "/api/web/auth":
+            status, obj = share_auth((query.get("code") or [""])[0], self.client_address[0])
+            return self._json(obj, status)
+        if not self._share_token_ok(query):
+            return self._share_deny()
+        try:
+            if path == "/api/mkdir":
+                return self._json(share_mkdir((query.get("path") or [""])[0], (query.get("name") or [""])[0]))
+            if path == "/api/rename":
+                return self._json(share_rename((query.get("path") or [""])[0], (query.get("new_name") or [""])[0]))
+            if path == "/api/delete":
+                return self._json(share_delete(query.get("path") or []))
+            if path == "/api/move":
+                return self._json(share_transfer("move", query.get("path") or [], (query.get("dest_dir") or [""])[0]))
+            if path == "/api/copy":
+                return self._json(share_transfer("copy", query.get("path") or [], (query.get("dest_dir") or [""])[0]))
+            if path == "/api/upload":
+                return self._json(self._share_upload(query))
+        except UserError as exc:
+            if path == "/api/upload":
+                self.close_connection = True
+            return self._json({"ok": False, "error": str(exc)}, 400)
+        except Exception as exc:
+            if path == "/api/upload":
+                self.close_connection = True
+            return self._json({"ok": False, "error": f"Внутренняя ошибка: {exc}"}, 500)
+        return self._json({"ok": False, "error": "Неизвестный запрос"}, 404)
+
     def do_GET(self):
         raw = urllib.parse.urlsplit(self.path)
         if not self._host_ok():
@@ -2625,6 +3370,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_apk()
         if path.startswith("/pair/"):
             return self._pair_page(urllib.parse.unquote(path[len("/pair/"):]).strip("/"))
+        if path in ("/w", "/w/"):
+            return self._share_page()
+        if path in ("/api/info", "/api/list", "/api/size", "/api/file", "/api/zip"):
+            return self._share_get(raw)
         if not self._is_local():
             return self._send(404, "Не найдено")
         if path in ("/", "/index.html"):
@@ -2707,6 +3456,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._pair_register()
         if raw.path == "/api/app/hello":
             return self._app_hello()
+        if raw.path in ("/api/web/auth", "/api/mkdir", "/api/rename", "/api/delete",
+                        "/api/move", "/api/copy", "/api/upload"):
+            return self._share_post(raw)
         if not self._is_local():
             self.close_connection = True
             return self._json({"ok": False, "error": "Нет доступа"}, 403)
@@ -2771,8 +3523,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/app/forget":
             return forget_pair(data.get("id"))
         if path == "/api/app/paste":
+            backend = str(data.get("backend") or "app")
+            phone = net_phone() if backend == "net" else None
             return app_transfer(str(data.get("op") or ""), data.get("items") or [], str(data.get("dest") or ""),
-                                str(data.get("on_conflict") or "copy"))
+                                str(data.get("on_conflict") or "copy"), phone=phone)
+        if path == "/api/share/status":
+            return share_status(self.server)
+        if path == "/api/share/start":
+            return share_start(self.server)
+        if path == "/api/share/stop":
+            return share_stop(self.server)
+        if path == "/api/net/status":
+            return net_status()
+        if path == "/api/net/connect":
+            return net_connect(str(data.get("url") or ""), str(data.get("code") or ""))
+        if path == "/api/net/disconnect":
+            return net_disconnect()
         if path == "/api/phone/list":
             return phone_list(str(data.get("backend") or ""), str(data.get("path") or "/"))
         if path == "/api/phone/size":
@@ -2805,6 +3571,9 @@ def main(argv=None):
             return 1
     if not PS_SCRIPT.is_file():
         print(f"Не найден {PS_SCRIPT}")
+        return 1
+    if not WEB_HTML.is_file():
+        print(f"Не найден файл веб‑режима: {WEB_HTML}")
         return 1
 
     with APP_LOCK:

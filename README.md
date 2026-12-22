@@ -27,8 +27,11 @@ on the PC at all — just a browser.
   library (or a single PowerShell script where Python is locked down). The Android app is about
   290 KB: plain Java, no AndroidX, no Gradle — built with `javac` + `d8`.
 - **No cloud, no accounts.** Data goes directly over local Wi‑Fi; the internet is never involved.
-- **Browser‑only mode.** The phone can serve its own file manager page — a PC with nothing but a
-  browser can browse, download and upload files.
+- **Browser‑only mode.** A phone or a computer running the faylik explorer can serve its own file
+  manager page — a device with nothing but a browser can browse, download and upload files.
+- **Direct computer‑to‑computer link.** The **Поделиться** button in the explorer shares this PC
+  through a browser (like the phone's web mode), and the **Другой ПК** tab connects another computer
+  right into the explorer — laptop ↔ laptop, computer ↔ laptop, phone ↔ computer.
 - **Yet a full explorer.** Two panes, copy / move / paste, rename, delete, properties, hotkeys,
   drag & drop, conflict choice, FTP and MTP, background server, SD card support.
 - **Asks before overwriting.** If a file with the same name already exists, faylik offers
@@ -77,6 +80,10 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 (`http://<phone‑ip>:<port>`) in the browser, then enter the 6‑digit code — see
 [Browser mode](#browser-mode-no-app-on-the-pc).
 
+Need to move files between computers? Press **Поделиться** in the explorer on one of them and open
+the shown address in a browser on the other device — or connect to it on the **Другой ПК** tab
+(see [Computers over the network](#computers-over-the-network-share-and-the-other-pc-tab)).
+
 ## Features
 
 ### Two‑pane explorer
@@ -102,6 +109,24 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
   file is limited by Wi‑Fi: 2.4 GHz usually gives 2–5 MB/s, 5 GHz is noticeably faster; a phone
   hotspot works too. In the PowerShell version transfers are sequential (only the copy buffer is
   enlarged).
+
+### Computers over the network: Share and the Other PC tab
+
+- **Share button** in the explorer header turns on access to this computer for other devices on
+  the same Wi‑Fi: it shows a 6‑digit code, a QR code and an address like `http://<ip>:<port>/w`.
+  While sharing is on, a browser on another PC, laptop or phone opens the same HTML explorer: all
+  drives and the home folder, free space, sorting and search, multi‑select, folder and multi‑item
+  ZIP downloads, uploads with detailed progress, rename, move and delete. **Stop sharing** closes
+  the page and resets the code.
+- **Other PC tab** in the right pane: enter the address and code from the other computer (e.g.
+  `http://192.168.1.10:8770/w` and the code from its Share dialog) — its drives and home folder
+  appear in the right pane like phone storage. Copy and move both ways with progress and the
+  conflict dialog, paste inside the other PC, rename, delete, properties and folder size
+  measurement work.
+- Available in both explorers — `explorer.py` and `explorer.ps1`; the web page is the same one the
+  phone app serves.
+- **Scenarios:** laptop ↔ laptop, laptop ↔ desktop, phone browser ↔ laptop/desktop, desktop ↔ phone
+  (app or the phone's web mode).
 
 ### Phone app
 
@@ -166,8 +191,15 @@ Everything works directly over Wi‑Fi — nothing is installed on the PC.
 ## How it works and security
 
 - The desktop page and API are available only from this computer (`127.0.0.1`).
-- Over LAN only `/pair/<code>`, `/app.apk`, `/api/pair` (one‑time code required) and
-  `/api/app/hello` (permanent phone token required) are exposed.
+- Over LAN only `/pair/<code>`, `/app.apk`, `/api/pair` (one‑time code required),
+  `/api/app/hello` (permanent phone token required), and the `/w` page plus the computer‑sharing
+  API — only while **Поделиться** is enabled and only with the code and token — are exposed.
+- Sharing this computer is off by default and works only until stopped: after 5 wrong codes input
+  is blocked for a minute; stopping resets the code and token and `/w` returns 404. While sharing
+  is on, other devices can see all drives and the home folder of this computer — enable it only
+  on trusted networks.
+- A connection to another PC (**Другой ПК**) keeps only its address and token in memory until
+  disconnected or the explorer restarts.
 - The phone app runs an HTTP server protected by a permanent random token; QR pairing passes the
   PC address and a one‑time code, the app sends its address and token to the PC.
 - Web mode serves `web.html` without data and exchanges the 6‑digit code for the token.
@@ -226,8 +258,8 @@ Tests create temporary folders in the system temp directory and never touch work
 ```bat
 python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 84 checks
 python tests\app_backend_test.py      :: Python explorer + app, 122 checks
-python tests\explorer_test.py         :: Python explorer + FTP, 73 checks
-python tests\ps_backend_test.py       :: PowerShell explorer, 98 checks
+python tests\explorer_test.py         :: Python explorer + FTP, 121 checks
+python tests\ps_backend_test.py       :: PowerShell explorer, 134 checks
 python tests\test_faylik.py           :: quick share faylik.py, 40 checks
 python tests\check_explorer_js.py     :: JS syntax in explorer.html and web.html (needs Node.js)
 python tests\dex_check.py faylik.apk  :: classes in classes.dex (if the APK is built)
@@ -240,10 +272,10 @@ only when the file exists; otherwise they are skipped with `SKIP`.
 
 - `faylik.py`, `static/pc.html`, `static/phone.html` — quick share over QR code and `Sync` folder.
 - `explorer.py`, `static/explorer.html`, `mtp_bridge.ps1` — two‑pane Python explorer: computer,
-  faylik app, FTP client, MTP via Windows Explorer; saved pairs — `faylik-pairs.json`
-  (created after the first pairing).
+  faylik app, FTP client, MTP via Windows Explorer, computer sharing and the Other PC tab; saved
+  pairs — `faylik-pairs.json` (created after the first pairing).
 - `explorer.ps1`, `explorer-ps.bat` — the same explorer on built‑in PowerShell (no Python):
-  local files and the phone via the app.
+  local files, the phone via the app, computer sharing and the Other PC tab.
 - `android/` — phone app sources, `assets/web.html` (web mode), `build_apk.py`.
 - `static/qrcode.js` — QR generator [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
   by Kazuhiko Arase (MIT).

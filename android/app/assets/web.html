@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>faylik — файлы телефона</title>
+<title>faylik — файлы устройства</title>
 <style>
   :root {
     color-scheme: light;
@@ -352,7 +352,7 @@
 </head>
 <body>
 <header>
-  <div class="brand">faylik<span>файлы телефона в браузере</span></div>
+  <div class="brand">faylik<span>файлы в браузере</span></div>
   <div class="grow"></div>
   <div class="device" id="device-name"></div>
   <button id="theme-btn" title="Тема оформления: авто (как в системе)">Тема: авто</button>
@@ -362,14 +362,14 @@
 <main>
   <div id="login-view">
     <div class="login-card">
-      <h1>Вход в файлы телефона</h1>
-      <p>Введите шестизначный код доступа с экрана приложения <b>faylik</b> на телефоне (или из уведомления в шторке).</p>
+      <h1>Вход в файлы</h1>
+      <p>Введите шестизначный код доступа: он показан в приложении <b>faylik</b> на телефоне (или в уведомлении) либо в окне <b>«Поделиться»</b> проводника faylik на компьютере.</p>
       <div class="login-row">
         <input id="code-input" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" aria-label="Код доступа">
         <button id="login-btn" class="primary">Войти</button>
       </div>
       <div class="error" id="login-error" hidden></div>
-      <p class="hint">Телефон и компьютер должны быть в одной сети Wi‑Fi. Страница открывается прямо с телефона — на компьютер ничего устанавливать не нужно.</p>
+      <p class="hint">Устройства должны быть в одной сети Wi‑Fi. Страницу отдаёт само устройство — на компьютер ничего устанавливать не нужно.</p>
     </div>
   </div>
 
@@ -428,13 +428,13 @@
   </div>
 </main>
 <div class="statusbar" id="statusbar">Готово</div>
-<footer>faylik · страницу отдаёт телефон, данные идут напрямую по Wi‑Fi</footer>
+<footer>faylik · данные идут напрямую по Wi‑Fi или локальной сети</footer>
 <div id="conflict-modal" class="modal" hidden>
   <div class="modal-card">
     <div class="modal-title" id="conflict-title">Файлы уже есть</div>
     <div class="modal-text" id="conflict-count"></div>
     <div class="modal-list" id="conflict-list"></div>
-    <div class="modal-hint" id="conflict-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.</div>
+    <div class="modal-hint" id="conflict-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы в папке назначения. «Пропустить» — не загружать совпадающие.</div>
     <div class="modal-actions">
       <button id="conflict-replace">Заменить</button>
       <button id="conflict-copy" class="primary">Копировать</button>
@@ -855,7 +855,7 @@
     if (!list.length) {
       empty.textContent = entries.length
         ? 'Ничего не найдено по запросу «' + filterText.trim() + '»'
-        : (root ? 'Телефон не отдал ни одного тома памяти' : 'Папка пуста');
+        : (root ? 'Устройство не отдало ни одного тома памяти' : 'Папка пуста');
       empty.hidden = false;
     } else {
       empty.hidden = true;
@@ -972,7 +972,7 @@
     $('upload-btn').disabled = root || busy;
     $('mkdir-btn').disabled = root || busy;
     $('toolbar-hint').textContent = root
-      ? 'Откройте «Внутреннюю память» или карту памяти, чтобы загружать файлы и создавать папки'
+      ? 'Откройте папку, чтобы загружать файлы и создавать папки'
       : (busy ? 'Идёт операция…' : 'Файлы можно перетащить в список');
     updateSelBar();
     updateSortHeaders();
@@ -1450,10 +1450,10 @@
       var total = (names || []).length;
       $('conflict-title').textContent = opts.title || 'Файлы уже есть';
       $('conflict-count').textContent = opts.countText || (total === 1
-        ? 'Файл с таким именем уже есть на телефоне:'
-        : 'Файлы с такими именами уже есть на телефоне (' + total + '):');
+        ? 'Файл с таким именем уже есть:'
+        : 'Файлы с такими именами уже есть (' + total + '):');
       $('conflict-hint').textContent = opts.hint ||
-        '«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.';
+        '«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы в папке назначения. «Пропустить» — не загружать совпадающие.';
       $('conflict-modal').hidden = false;
       var first = $('conflict-copy');
       if (first && first.focus) first.focus();

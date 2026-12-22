@@ -43,7 +43,10 @@ finally:
 
 ids = ["ctx-menu", "props-modal", "props-body", "props-title", "props-close",
        "conflict-modal", "conflict-copy", "conflict-replace", "conflict-skip", "conflict-cancel",
-       "left-list", "right-list", "pane-left", "pane-right"]
+       "left-list", "right-list", "pane-left", "pane-right",
+       "btn-share", "share-modal", "share-close", "share-start", "share-stop", "share-code",
+       "share-url", "share-qr", "share-alt", "share-off", "share-on", "share-error",
+       "tab-net", "net-panel", "net-url", "net-code", "net-connect", "net-state", "net-error", "right-title"]
 missing = [i for i in ids if ('id="' + i + '"') not in html]
 for i in ids:
     print(i, "in html:", i not in missing)
