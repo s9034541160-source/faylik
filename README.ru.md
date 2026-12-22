@@ -11,6 +11,16 @@
 
 > **Минимализм по форме — функциональность по сути.**
 
+![Демонстрация faylik: копируем файл на телефон и выбираем «Копировать / Заменить / Пропустить / Отмена» при совпадении имён](docs/screenshots/demo.gif)
+
+## Скриншоты
+
+![Проводник faylik: файлы компьютера слева, память телефона справа](docs/screenshots/explorer.png)
+
+![Окно конфликтов: «Копировать», «Заменить», «Пропустить» или «Отмена»](docs/screenshots/conflict.png)
+
+![Веб‑режим: файлы телефона в браузере, без приложения на ПК](docs/screenshots/web-mode.png)
+
 ## Почему faylik
 
 - **Минимальный размер.** Проводник для ПК — один файл на Python, использующий только стандартную
@@ -221,6 +231,7 @@ python tests\dex_check.py faylik.apk  :: классы в classes.dex (если A
 - `static/qrcode.js` — генератор QR‑кодов [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
   Кадзухико Арасе (MIT).
 - `tests/` — автотесты.
+- `docs/screenshots/` — скриншоты и демо‑GIF для этого README.
 - `LICENSE` — MIT.
 
 ## Если что‑то не работает

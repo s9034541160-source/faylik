@@ -11,6 +11,16 @@ on the PC at all — just a browser.
 
 > **Small by design. Capable where it matters.**
 
+![faylik demo: copy a file to the phone and pick Copy, Replace, Skip or Cancel on a name conflict](docs/screenshots/demo.gif)
+
+## Screenshots
+
+![faylik explorer: computer files on the left, phone storage on the right](docs/screenshots/explorer.png)
+
+![Conflict dialog: Copy, Replace, Skip or Cancel](docs/screenshots/conflict.png)
+
+![Web mode: phone files in a browser, no app on the PC](docs/screenshots/web-mode.png)
+
 ## Why faylik
 
 - **Minimal footprint.** The desktop explorer is a single Python file that uses only the standard
@@ -213,6 +223,7 @@ only when the file exists; otherwise they are skipped with `SKIP`.
 - `static/qrcode.js` — QR generator [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
   by Kazuhiko Arase (MIT).
 - `tests/` — automated tests.
+- `docs/screenshots/` — screenshots and the demo GIF for this README.
 - `LICENSE` — MIT.
 
 ## Troubleshooting
