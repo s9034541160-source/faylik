@@ -15,7 +15,11 @@ final class Prefs {
     private static final String BACKGROUND = "background_enabled";
     private static final String PAIRED_HOST = "paired_host";
     private static final String PAIRED_PORT = "paired_port";
+    private static final String THEME_MODE = "theme_mode";
     static final int DEFAULT_PORT = 8788;
+    static final int THEME_SYSTEM = 0;
+    static final int THEME_LIGHT = 1;
+    static final int THEME_DARK = 2;
 
     private Prefs() {
     }
@@ -117,5 +121,18 @@ final class Prefs {
 
     static void clearPairedPc(Context ctx) {
         get(ctx).edit().remove(PAIRED_HOST).remove(PAIRED_PORT).apply();
+    }
+
+    static int themeMode(Context ctx) {
+        int v = get(ctx).getInt(THEME_MODE, THEME_SYSTEM);
+        if (v == THEME_LIGHT || v == THEME_DARK) {
+            return v;
+        }
+        return THEME_SYSTEM;
+    }
+
+    static void setThemeMode(Context ctx, int value) {
+        int v = (value == THEME_LIGHT || value == THEME_DARK) ? value : THEME_SYSTEM;
+        get(ctx).edit().putInt(THEME_MODE, v).apply();
     }
 }

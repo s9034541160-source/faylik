@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,14 +16,18 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 public class SettingsActivity extends Activity {
-    private static final int COLOR_TEXT = Color.parseColor("#1B1A17");
-    private static final int COLOR_MUTED = Color.parseColor("#77736A");
-    private static final int COLOR_ERR = Color.parseColor("#B91C1C");
+    private UiTheme.Palette pal;
+    private int COLOR_TEXT;
+    private int COLOR_MUTED;
+    private int COLOR_ERR;
+    private int COLOR_BG;
 
     private EditText nameEdit;
     private EditText portEdit;
@@ -47,8 +50,15 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        UiTheme.applyTheme(this);
+        pal = UiTheme.palette(this);
+        COLOR_TEXT = pal.text;
+        COLOR_MUTED = pal.muted;
+        COLOR_ERR = pal.err;
+        COLOR_BG = pal.bg;
         Diag.log(this, "Экран настроек открыт");
         setContentView(buildUi());
+        UiTheme.applyWindow(this, pal);
         showPc();
         refreshDiag();
     }
@@ -56,6 +66,10 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pal != null && UiTheme.isDark(this) != pal.dark) {
+            recreate();
+            return;
+        }
         showPc();
         refreshDiag();
     }
@@ -63,7 +77,7 @@ public class SettingsActivity extends Activity {
     private View buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.parseColor("#F4F2ED"));
+        scroll.setBackgroundColor(COLOR_BG);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -134,6 +148,48 @@ public class SettingsActivity extends Activity {
             }
         });
         root.addView(save, lpTop(dp(14)));
+
+        TextView themeTitle = new TextView(this);
+        themeTitle.setText("Оформление");
+        themeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        themeTitle.setTextColor(COLOR_TEXT);
+        themeTitle.setTypeface(null, Typeface.BOLD);
+        root.addView(themeTitle, lpTop(dp(28)));
+
+        final RadioGroup themeGroup = new RadioGroup(this);
+        themeGroup.setOrientation(RadioGroup.VERTICAL);
+        final int[] themeIds = { View.generateViewId(), View.generateViewId(), View.generateViewId() };
+        final int[] themeModes = { Prefs.THEME_SYSTEM, Prefs.THEME_LIGHT, Prefs.THEME_DARK };
+        String[] themeLabels = { "Как в системе", "Светлая", "Тёмная" };
+        int currentTheme = Prefs.themeMode(this);
+        for (int i = 0; i < themeModes.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(themeIds[i]);
+            rb.setText(themeLabels[i]);
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            rb.setTextColor(COLOR_TEXT);
+            themeGroup.addView(rb);
+            if (themeModes[i] == currentTheme) {
+                rb.setChecked(true);
+            }
+        }
+        themeGroup.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                int newMode = Prefs.THEME_SYSTEM;
+                for (int i = 0; i < themeIds.length; i++) {
+                    if (themeIds[i] == checkedId) {
+                        newMode = themeModes[i];
+                    }
+                }
+                if (newMode == Prefs.themeMode(SettingsActivity.this)) {
+                    return;
+                }
+                Prefs.setThemeMode(SettingsActivity.this, newMode);
+                Diag.log(SettingsActivity.this, "Тема оформления: " + newMode);
+                recreate();
+            }
+        });
+        root.addView(themeGroup, lpTop(dp(4)));
 
         TextView pcTitle = new TextView(this);
         pcTitle.setText("Компьютер");

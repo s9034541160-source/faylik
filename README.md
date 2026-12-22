@@ -105,6 +105,8 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 
 - Server switch, **Run in background** (foreground notification with address, browser code and a
   **Stop** button), Android 13+ notification permission and battery‑settings shortcuts.
+- **Appearance:** light and dark themes; follows the system theme by default, or choose **System /
+  Light / Dark** in Settings. Status bar and navigation bar match the theme.
 - **Settings:** phone name, port (1024–65535, default 8788, next free port if busy), **Forget
   computer**, system app settings, battery settings.
 - **SD card:** volumes are detected via `StorageManager`, with diagnostics shown on screen.
@@ -118,6 +120,13 @@ No app on the PC? In the faylik app turn on the server and open the **Web mode**
 2. Open that address in any browser on the PC (same Wi‑Fi or phone hotspot) and enter the code.
 3. Browse volumes and folders, download files, upload files (button or drag & drop), create
    folders, rename and delete.
+
+- **Light and dark themes:** the page follows the system color scheme automatically (light by
+  default), and the **Тема** button in the header cycles **Auto → Light → Dark** (saved in the
+  browser).
+- **Auto‑refresh:** the file list silently re‑loads every 3 seconds — new or deleted files appear
+  without pressing **Refresh**. Polling pauses while an action or dialog is active and while the
+  tab is in the background; on returning to the tab the list refreshes immediately.
 
 The code is valid until the server restarts; 5 wrong attempts block input for one minute.
 Everything works directly over Wi‑Fi — nothing is installed on the PC.
@@ -199,7 +208,7 @@ for the JS check, PowerShell 5.1 for the PS version and `pip install pyftpdlib` 
 Tests create temporary folders in the system temp directory and never touch working files.
 
 ```bat
-python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 67 checks
+python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 69 checks
 python tests\app_backend_test.py      :: Python explorer + app, 117 checks
 python tests\explorer_test.py         :: Python explorer + FTP, 73 checks
 python tests\ps_backend_test.py       :: PowerShell explorer, 93 checks

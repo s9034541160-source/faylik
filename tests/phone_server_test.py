@@ -255,6 +255,10 @@ try:
     check("web: GET / отдаёт страницу без токена", st == 200 and "faylik" in text and "Код доступа" in text
           and "login-view" in text and hdr.get("Content-Type", "").startswith("text/html"), (st, hdr.get("Content-Type")))
     check("web: в странице нет API-токена", TOKEN not in text)
+    check("web: светлая и тёмная темы (медиазапрос + переключатель)",
+          "prefers-color-scheme: dark" in text and 'data-theme="dark"' in text and 'id="theme-btn"' in text)
+    check("web: автообновление списка (pollDir по таймеру)",
+          "function pollDir()" in text and "setInterval(pollDir, AUTO_REFRESH_MS)" in text)
     check("web: страница совпадает с ассетом", data == web_src, (len(data), len(web_src)))
     st, hdr, data = req("GET", "/index.html")
     check("web: /index.html тоже отдаёт страницу", st == 200 and data == web_src, st)

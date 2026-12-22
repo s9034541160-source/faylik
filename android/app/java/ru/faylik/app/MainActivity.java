@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.ImageFormat;
 import android.graphics.Typeface;
 import android.hardware.Camera;
@@ -60,11 +59,13 @@ public class MainActivity extends Activity {
     private static final int REQ_PERM_OLD = 103;
     private static final int REQ_NOTIF = 104;
 
-    private static final int COLOR_TEXT = Color.parseColor("#1B1A17");
-    private static final int COLOR_MUTED = Color.parseColor("#77736A");
-    private static final int COLOR_ACCENT = Color.parseColor("#2563EB");
-    private static final int COLOR_OK = Color.parseColor("#15803D");
-    private static final int COLOR_ERR = Color.parseColor("#B91C1C");
+    private UiTheme.Palette pal;
+    private int COLOR_TEXT;
+    private int COLOR_MUTED;
+    private int COLOR_ACCENT;
+    private int COLOR_OK;
+    private int COLOR_ERR;
+    private int COLOR_BG;
 
     private TextView statusView;
     private TextView addrView;
@@ -110,6 +111,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        UiTheme.applyTheme(this);
+        pal = UiTheme.palette(this);
+        COLOR_TEXT = pal.text;
+        COLOR_MUTED = pal.muted;
+        COLOR_ACCENT = pal.accent;
+        COLOR_OK = pal.ok;
+        COLOR_ERR = pal.err;
+        COLOR_BG = pal.bg;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         mainHandler = new Handler(Looper.getMainLooper());
         uiHandler = new Handler(Looper.getMainLooper());
@@ -126,13 +135,14 @@ public class MainActivity extends Activity {
         Prefs.token(this);
         Diag.log(this, "Экран приложения открыт");
         setContentView(buildUi());
+        UiTheme.applyWindow(this, pal);
         syncSwitches();
     }
 
     private View buildUi() {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackgroundColor(Color.parseColor("#F4F2ED"));
+        outer.setBackgroundColor(COLOR_BG);
         int pad = dp(22);
         outer.setPadding(pad, pad, pad, pad);
 
@@ -340,6 +350,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pal != null && UiTheme.isDark(this) != pal.dark) {
+            recreate();
+            return;
+        }
         syncSwitches();
         if (ServerCore.hasStorageAccess(this) && Prefs.serverEnabled(this)) {
             applyServerState();
