@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>faylik — обмен файлами</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f2ed;
+  --card: #ffffff;
+  --text: #1b1a17;
+  --muted: #77736a;
+  --line: #e4e0d7;
+  --accent: #2563eb;
+  --accent-text: #ffffff;
+  --err: #b91c1c;
+  --soft: #f8f6f1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --card: #1e2026;
+    --text: #ecebe7;
+    --muted: #98968f;
+    --line: #2c2f37;
+    --accent: #5b8df5;
+    --accent-text: #0d1117;
+    --err: #f87171;
+    --soft: #24262d;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  padding: 8px 12px;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button.primary:hover { filter: brightness(1.06); }
+button:disabled { opacity: .5; cursor: default; }
+.connect { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+.qr { width: 216px; height: 216px; background: #fff; border-radius: 10px; padding: 8px; display: flex; align-items: center; justify-content: center; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.connect-info { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.connect-info p { margin: 0; color: var(--muted); font-size: 13px; }
+.url-row { display: flex; gap: 8px; align-items: center; max-width: 100%; }
+.url-row code {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+select {
+  font: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--text);
+  padding: 6px 8px;
+  max-width: 100%;
+}
+.hint { font-size: 12px !important; }
+.drop {
+  border: 1.5px dashed var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  transition: .15s;
+}
+.drop.over { border-color: var(--accent); color: var(--accent); background: var(--soft); }
+.files-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.files-head h2 { margin-right: auto; }
+.badge {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--muted);
+}
+.files { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.files a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.files a:hover { background: var(--soft); }
+.fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fmeta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.empty { color: var(--muted); font-size: 13px; padding: 8px; margin: 0; }
+.status { margin: 8px 0 0; font-size: 13px; color: var(--muted); min-height: 18px; }
+.status.err { color: var(--err); }
+@media (max-width: 560px) {
+  .connect { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .connect-info { justify-items: center; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>faylik</h1>
+      <p class="sub">Папка синхронизации: <code id="folder">__FOLDER__</code></p>
+    </div>
+    <button id="open-folder" title="Открыть папку в проводнике">Открыть папку</button>
+  </header>
+
+  <section class="card connect">
+    <div id="qr" class="qr" aria-label="QR-код для подключения телефона"></div>
+    <div class="connect-info">
+      <h2>Подключите телефон</h2>
+      <p>Наведите камеру телефона на QR-код или откройте адрес в браузере. Телефон и компьютер должны быть в одной сети Wi-Fi.</p>
+      <div class="url-row">
+        <code id="url"></code>
+        <button id="copy">Копировать</button>
+      </div>
+      <select id="alt" hidden aria-label="Другой адрес компьютера в сети"></select>
+      <p class="hint">Не открывается? Проверьте, что телефон в той же сети, а брандмауэр Windows разрешает Python доступ в частные сети.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="files-head">
+      <h2>Файлы в папке <span id="count" class="badge">0</span></h2>
+      <button id="pick" class="primary">Добавить файлы</button>
+      <input id="file" type="file" multiple hidden>
+    </div>
+    <div id="drop" class="drop">Перетащите сюда файлы — они появятся в папке и станут доступны на телефоне</div>
+    <p id="status" class="status"></p>
+    <ul id="list" class="files"></ul>
+  </section>
+</main>
+
+<script src="/static/qrcode.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var URLS = /*__URLS__*/[];
+  var $ = function (sel) { return document.querySelector(sel); };
+  var els = {
+    qr: $('#qr'), url: $('#url'), alt: $('#alt'), copy: $('#copy'),
+    list: $('#list'), count: $('#count'), drop: $('#drop'),
+    file: $('#file'), pick: $('#pick'), status: $('#status'),
+    open: $('#open-folder')
+  };
+  var index = 0;
+  var busy = false;
+  var lastJson = '';
+
+  function drawQr() {
+    var url = URLS[index];
+    if (!url) return;
+    var qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    els.qr.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    els.url.textContent = url;
+  }
+
+  if (URLS.length > 1) {
+    els.alt.hidden = false;
+    URLS.forEach(function (u, i) {
+      var opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = new URL(u).host;
+      els.alt.appendChild(opt);
+    });
+    els.alt.addEventListener('change', function () {
+      index = Number(els.alt.value) || 0;
+      drawQr();
+    });
+  }
+  drawQr();
+
+  els.copy.addEventListener('click', function () {
+    var text = URLS[index] || '';
+    var done = function () {
+      els.copy.textContent = 'Скопировано';
+      setTimeout(function () { els.copy.textContent = 'Копировать'; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () {
+        setStatus('Не удалось скопировать — выделите адрес вручную.', true);
+      });
+    } else {
+      setStatus('Скопируйте адрес вручную.', true);
+    }
+  });
+
+  function setStatus(text, isError) {
+    els.status.textContent = text || '';
+    els.status.classList.toggle('err', !!isError);
+  }
+
+  function fmtSize(n) {
+    if (n < 1024) return n + ' Б';
+    var units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+    var u = -1;
+    do { n /= 1024; u++; } while (n >= 1024 && u < units.length - 1);
+    return n.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' ' + units[u];
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function fmtDate(ts) {
+    var d = new Date(ts * 1000);
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+  }
+
+  function refresh(force) {
+    return fetch('api/list', { cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        var key = JSON.stringify(data.files);
+        if (!force && key === lastJson) return;
+        lastJson = key;
+        els.count.textContent = String(data.files.length);
+        els.list.textContent = '';
+        if (!data.files.length) {
+          var li = document.createElement('li');
+          var p = document.createElement('p');
+          p.className = 'empty';
+          p.textContent = 'Пока пусто. Перетащите файлы сюда или отправьте с телефона.';
+          li.appendChild(p);
+          els.list.appendChild(li);
+          return;
+        }
+        data.files.forEach(function (f) {
+          var li = document.createElement('li');
+          var a = document.createElement('a');
+          a.href = 'f/' + encodeURIComponent(f.name);
+          a.download = f.name;
+          a.title = 'Скачать ' + f.name;
+          var name = document.createElement('span');
+          name.className = 'fname';
+          name.textContent = f.name;
+          var meta = document.createElement('span');
+          meta.className = 'fmeta';
+          meta.textContent = fmtSize(f.size) + ' · ' + fmtDate(f.mtime);
+          a.appendChild(name);
+          a.appendChild(meta);
+          li.appendChild(a);
+          els.list.appendChild(li);
+        });
+      })
+      .catch(function () {});
+  }
+
+  function uploadOne(file, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', 'api/upload?name=' + encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        var msg = 'ошибка ' + xhr.status;
+        try {
+          var data = JSON.parse(xhr.responseText);
+          if (data && data.error) msg = data.error;
+        } catch (e) {}
+        reject(new Error(msg));
+      };
+      xhr.onerror = function () { reject(new Error('нет связи с сервером')); };
+      xhr.send(file);
+    });
+  }
+
+  function sendFiles(fileList) {
+    var files = Array.from(fileList || []);
+    if (!files.length || busy) return;
+    busy = true;
+    els.pick.disabled = true;
+    var ok = 0;
+    var chain = Promise.resolve();
+
+    files.forEach(function (f, i) {
+      chain = chain.then(function () {
+        setStatus('Добавляю ' + (i + 1) + ' из ' + files.length + ': ' + f.name);
+        return uploadOne(f, function (p) {
+          setStatus('Добавляю ' + (i + 1) + ' из ' + files.length + ': ' + f.name +
+            ' — ' + Math.round(p * 100) + '%');
+        }).then(function () {
+          ok++;
+        });
+      });
+    });
+
+    chain.then(function () {
+      setStatus(ok === 1 ? 'Файл добавлен в папку.' : 'Файлы добавлены в папку: ' + ok + '.');
+    }, function (err) {
+      setStatus('Не удалось добавить файл: ' + err.message, true);
+    }).then(function () {
+      busy = false;
+      els.pick.disabled = false;
+      return refresh(true);
+    });
+  }
+
+  els.pick.addEventListener('click', function () { els.file.click(); });
+  els.file.addEventListener('change', function () {
+    sendFiles(els.file.files);
+    els.file.value = '';
+  });
+
+  var dragDepth = 0;
+  window.addEventListener('dragenter', function (e) {
+    e.preventDefault();
+    dragDepth++;
+    els.drop.classList.add('over');
+  });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('dragleave', function (e) {
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) els.drop.classList.remove('over');
+  });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dragDepth = 0;
+    els.drop.classList.remove('over');
+    if (e.dataTransfer && e.dataTransfer.files) sendFiles(e.dataTransfer.files);
+  });
+
+  els.open.addEventListener('click', function () {
+    fetch('api/open', { method: 'POST', cache: 'no-store' }).catch(function () {});
+  });
+
+  refresh(true);
+  setInterval(function () { refresh(false); }, 2000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f2ed">
+<title>faylik — файлы на компьютере</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f2ed;
+  --card: #ffffff;
+  --text: #1b1a17;
+  --muted: #77736a;
+  --line: #e4e0d7;
+  --accent: #2563eb;
+  --accent-text: #ffffff;
+  --ok: #15803d;
+  --err: #b91c1c;
+  --soft: #f8f6f1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --card: #1e2026;
+    --text: #ecebe7;
+    --muted: #98968f;
+    --line: #2c2f37;
+    --accent: #5b8df5;
+    --accent-text: #0d1117;
+    --ok: #4ade80;
+    --err: #f87171;
+    --soft: #24262d;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }
+header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  padding: 8px 12px;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+button.big { width: 100%; padding: 14px; font-size: 16px; border-radius: 12px; }
+.files-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
+.badge {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--muted);
+}
+.files { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.files a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 8px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.files a:active { background: var(--soft); }
+.fname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fmeta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.empty { color: var(--muted); font-size: 14px; padding: 10px 8px 4px; margin: 0; }
+.q { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.q-row { display: flex; gap: 10px; font-size: 13px; margin-bottom: 6px; }
+.qn { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qs { color: var(--muted); white-space: nowrap; }
+.bar { height: 5px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.bar > i { display: block; width: 0; height: 100%; background: var(--accent); border-radius: 99px; transition: width .15s; }
+.q.done .qs { color: var(--ok); }
+.q.done .bar > i { background: var(--ok); }
+.q.fail .qs { color: var(--err); }
+.q.fail .bar > i { background: var(--err); width: 100%; }
+.qerr { color: var(--err); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+.foot { color: var(--muted); font-size: 12px; text-align: center; margin: 4px 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>faylik</h1>
+    <p class="sub">Папка на компьютере: <span id="folder">…</span></p>
+  </header>
+
+  <section class="card">
+    <button id="send" class="primary big">Отправить файлы на компьютер</button>
+    <input id="file" type="file" multiple hidden>
+    <div id="queue"></div>
+  </section>
+
+  <section class="card">
+    <div class="files-head">
+      <h2>Файлы на компьютере <span id="count" class="badge">0</span></h2>
+    </div>
+    <ul id="list" class="files"></ul>
+  </section>
+
+  <p class="foot">Компьютер должен быть включён. Нажмите на файл, чтобы скачать его на телефон.</p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var API = /*__BASE__*/null;
+  var $ = function (sel) { return document.querySelector(sel); };
+  var els = {
+    list: $('#list'), count: $('#count'), queue: $('#queue'),
+    file: $('#file'), send: $('#send'), folder: $('#folder')
+  };
+  var busy = false;
+  var lastJson = '';
+
+  function fmtSize(n) {
+    if (n < 1024) return n + ' Б';
+    var units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+    var u = -1;
+    do { n /= 1024; u++; } while (n >= 1024 && u < units.length - 1);
+    return n.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' ' + units[u];
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function fmtDate(ts) {
+    var d = new Date(ts * 1000);
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+  }
+
+  function refresh(force) {
+    return fetch(API + 'api/list', { cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        els.folder.textContent = data.folder;
+        var key = JSON.stringify(data.files);
+        if (!force && key === lastJson) return;
+        lastJson = key;
+        els.count.textContent = String(data.files.length);
+        els.list.textContent = '';
+        if (!data.files.length) {
+          var empty = document.createElement('li');
+          var p = document.createElement('p');
+          p.className = 'empty';
+          p.textContent = 'Пока пусто — отправьте файл с телефона, и он появится здесь.';
+          empty.appendChild(p);
+          els.list.appendChild(empty);
+          return;
+        }
+        data.files.forEach(function (f) {
+          var li = document.createElement('li');
+          var a = document.createElement('a');
+          a.href = API + 'f/' + encodeURIComponent(f.name);
+          a.download = f.name;
+          var name = document.createElement('span');
+          name.className = 'fname';
+          name.textContent = f.name;
+          var meta = document.createElement('span');
+          meta.className = 'fmeta';
+          meta.textContent = fmtSize(f.size) + ' · ' + fmtDate(f.mtime);
+          a.appendChild(name);
+          a.appendChild(meta);
+          li.appendChild(a);
+          els.list.appendChild(li);
+        });
+      })
+      .catch(function () {});
+  }
+
+  function uploadOne(file, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', API + 'api/upload?name=' + encodeURIComponent(file.name));
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+          return;
+        }
+        var msg = 'ошибка ' + xhr.status;
+        try {
+          var data = JSON.parse(xhr.responseText);
+          if (data && data.error) msg = data.error;
+        } catch (e) {}
+        reject(new Error(msg));
+      };
+      xhr.onerror = function () { reject(new Error('связь с компьютером потеряна')); };
+      xhr.send(file);
+    });
+  }
+
+  els.send.addEventListener('click', function () {
+    if (!busy) els.file.click();
+  });
+
+  els.file.addEventListener('change', function () {
+    var files = Array.from(els.file.files || []);
+    els.file.value = '';
+    if (!files.length || busy) return;
+
+    busy = true;
+    els.send.disabled = true;
+    var chain = Promise.resolve();
+
+    files.forEach(function (file) {
+      var row = document.createElement('div');
+      row.className = 'q';
+      var line = document.createElement('div');
+      line.className = 'q-row';
+      var qn = document.createElement('span');
+      qn.className = 'qn';
+      qn.textContent = file.name;
+      var qs = document.createElement('span');
+      qs.className = 'qs';
+      qs.textContent = '0%';
+      line.appendChild(qn);
+      line.appendChild(qs);
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      var fill = document.createElement('i');
+      bar.appendChild(fill);
+      row.appendChild(line);
+      row.appendChild(bar);
+      els.queue.insertBefore(row, els.queue.firstChild);
+
+      chain = chain.then(function () {
+        return uploadOne(file, function (p) {
+          var pct = Math.round(p * 100);
+          fill.style.width = pct + '%';
+          qs.textContent = pct + '%';
+        }).then(function () {
+          fill.style.width = '100%';
+          row.classList.add('done');
+          qs.textContent = 'Готово';
+        }, function (err) {
+          row.classList.add('fail');
+          qs.textContent = 'Ошибка';
+          var note = document.createElement('div');
+          note.className = 'qerr';
+          note.textContent = err.message;
+          row.appendChild(note);
+        });
+      });
+    });
+
+    chain.then(function () {
+      busy = false;
+      els.send.disabled = false;
+      return refresh(true);
+    });
+  });
+
+  refresh(true);
+  setInterval(function () { refresh(false); }, 2500);
+})();
+</script>
+</body>
+</html>

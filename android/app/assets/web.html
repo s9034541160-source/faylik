@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>faylik — файлы телефона</title>
+<style>
+  :root {
+    --bg: #121417;
+    --card: #1b1f24;
+    --soft: #232830;
+    --line: #313842;
+    --text: #e8e6e1;
+    --muted: #9aa1ab;
+    --accent: #4c8dff;
+    --accent-text: #ffffff;
+    --ok: #3fbf7f;
+    --err: #ff6b6b;
+    --sel: rgba(76, 141, 255, .22);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  [hidden] { display: none !important; }
+  button {
+    font: inherit;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.07); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=text] {
+    font: inherit;
+    font-size: 20px;
+    letter-spacing: 3px;
+    color: var(--text);
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    width: 220px;
+    text-align: center;
+  }
+  input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    flex-shrink: 0;
+  }
+  .brand { font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+  .brand span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 8px; }
+  .grow { flex: 1; }
+  .device { color: var(--accent); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  #login-view {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .login-card {
+    width: min(420px, 100%);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 26px 24px;
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+  }
+  .login-card h1 { margin: 0; font-size: 22px; }
+  .login-card p { margin: 0; color: var(--muted); }
+  .login-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .error { color: var(--err); font-size: 13px; overflow-wrap: anywhere; }
+  .hint { color: var(--muted); font-size: 12.5px; }
+
+  #files-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .crumbs-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .crumb { border: 0; background: transparent; padding: 4px 8px; color: var(--accent); }
+  .crumb.current { color: var(--text); font-weight: 600; }
+  .crumb:hover { background: var(--soft); border: 0; }
+  .sep { color: var(--muted); }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .toolbar .hint { margin-left: auto; }
+
+  .list-wrap { flex: 1; min-height: 0; overflow: auto; }
+  .list { width: 100%; border-collapse: collapse; }
+  .list th {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    position: sticky;
+    top: 0;
+  }
+  .list td { padding: 8px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .list tr.row:hover { background: var(--soft); }
+  .name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .icon { width: 20px; height: 20px; flex-shrink: 0; display: inline-flex; }
+  .icon svg { width: 100%; height: 100%; }
+  .folder .icon { color: #e7b34a; }
+  .file .icon { color: #7f95b3; }
+  .entry-name { overflow-wrap: anywhere; }
+  .folder .entry-name { cursor: pointer; font-weight: 600; }
+  .folder .entry-name:hover { color: var(--accent); }
+  .size-cell, .date-cell { color: var(--muted); white-space: nowrap; font-size: 13px; }
+  .actions-cell { white-space: nowrap; text-align: right; }
+  .actions-cell > * + * { margin-left: 6px; }
+  .actions-cell button { padding: 4px 9px; font-size: 12.5px; }
+  .actions-cell a.btn-link {
+    display: inline-block;
+    text-decoration: none;
+    font-size: 12.5px;
+    padding: 4px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    color: var(--text);
+    background: var(--card);
+  }
+  .actions-cell a.btn-link:hover { border-color: var(--muted); }
+  .empty { padding: 34px 16px; text-align: center; color: var(--muted); }
+  .drop-active .list-wrap { outline: 2px dashed var(--accent); outline-offset: -6px; background: rgba(76, 141, 255, .06); }
+
+  .upload-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    flex-shrink: 0;
+  }
+  .upload-box progress { width: 160px; height: 10px; accent-color: var(--accent); }
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    width: min(520px, 100%);
+    max-height: 85vh;
+    overflow: auto;
+  }
+  .modal-title { font-weight: 700; font-size: 16px; margin-bottom: 8px; }
+  .modal-text { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  .modal-list {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    max-height: 180px;
+    overflow: auto;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  .modal-item { padding: 1px 0; overflow-wrap: anywhere; }
+  .modal-more { color: var(--muted); }
+  .modal-hint { color: var(--muted); font-size: 12px; margin-bottom: 12px; line-height: 1.45; }
+  .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .statusbar {
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    flex-shrink: 0;
+    min-height: 34px;
+    overflow-wrap: anywhere;
+  }
+  .statusbar.err { color: var(--err); }
+  footer {
+    padding: 7px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  @media (max-width: 640px) {
+    .date-cell, .list th.col-date { display: none; }
+    .brand span { display: none; }
+    input[type=text] { font-size: 18px; width: 180px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">faylik<span>файлы телефона в браузере</span></div>
+  <div class="grow"></div>
+  <div class="device" id="device-name"></div>
+  <button id="logout-btn" hidden>Выйти</button>
+</header>
+
+<main>
+  <div id="login-view">
+    <div class="login-card">
+      <h1>Вход в файлы телефона</h1>
+      <p>Введите шестизначный код доступа с экрана приложения <b>faylik</b> на телефоне (или из уведомления в шторке).</p>
+      <div class="login-row">
+        <input id="code-input" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" aria-label="Код доступа">
+        <button id="login-btn" class="primary">Войти</button>
+      </div>
+      <div class="error" id="login-error" hidden></div>
+      <p class="hint">Телефон и компьютер должны быть в одной сети Wi‑Fi. Страница открывается прямо с телефона — на компьютер ничего устанавливать не нужно.</p>
+    </div>
+  </div>
+
+  <div id="files-view" hidden>
+    <div class="crumbs-bar" id="crumbs"></div>
+    <div class="toolbar">
+      <button id="up-btn" title="На уровень вверх">↑ Вверх</button>
+      <button id="upload-btn" class="primary">Загрузить файлы</button>
+      <input id="file-input" type="file" multiple hidden>
+      <button id="mkdir-btn">Новая папка</button>
+      <button id="refresh-btn" title="Обновить список">Обновить</button>
+      <span class="hint" id="toolbar-hint"></span>
+    </div>
+    <div class="list-wrap" id="list-wrap">
+      <table class="list">
+        <thead>
+          <tr>
+            <th>Имя</th>
+            <th>Размер</th>
+            <th class="col-date">Изменён</th>
+            <th style="text-align:right">Действия</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+    <div class="upload-box" id="upload-box" hidden>
+      <span id="upload-label">Загрузка…</span>
+      <progress id="upload-progress" max="100" value="0"></progress>
+    </div>
+  </div>
+</main>
+<div class="statusbar" id="statusbar">Готово</div>
+<footer>faylik · страницу отдаёт телефон, данные идут напрямую по Wi‑Fi</footer>
+<div id="conflict-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-title">Файлы уже есть</div>
+    <div class="modal-text" id="conflict-count"></div>
+    <div class="modal-list" id="conflict-list"></div>
+    <div class="modal-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы на телефоне. «Пропустить» — не загружать совпадающие.</div>
+    <div class="modal-actions">
+      <button id="conflict-replace">Заменить</button>
+      <button id="conflict-copy" class="primary">Копировать</button>
+      <button id="conflict-skip">Пропустить</button>
+      <span class="grow"></span>
+      <button id="conflict-cancel">Отмена</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var TOKEN_KEY = 'faylik-web-token';
+  var token = '';
+  try { token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
+
+  var stack = [];
+  var entries = [];
+  var busy = false;
+
+  var ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.1c.7 0 1.4.3 1.9.8L13 6.5h5.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
+  var ICON_FILE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 3h7.2L18.5 7.8V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 1.8V19.2h9.2V8.6h-3.6V4.8z"/></svg>';
+
+  function $(id) { return document.getElementById(id); }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' Б';
+    var units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+    var u = -1;
+    do { n /= 1024; u++; } while (n >= 1024 && u < units.length - 1);
+    return n.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' ' + units[u];
+  }
+
+  function pad(v) { return v < 10 ? '0' + v : String(v); }
+
+  function fmtDate(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts * 1000);
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function setStatus(text, isError) {
+    var bar = $('statusbar');
+    bar.textContent = text || 'Готово';
+    bar.classList.toggle('err', !!isError);
+  }
+
+  function apiUrl(path, params) {
+    var qs = 'token=' + encodeURIComponent(token);
+    for (var k in params) {
+      if (!Object.prototype.hasOwnProperty.call(params, k)) continue;
+      var list = params[k];
+      if (!Array.isArray(list)) list = [list];
+      for (var i = 0; i < list.length; i++) {
+        qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(list[i]);
+      }
+    }
+    return '/api/' + path + '?' + qs;
+  }
+
+  function api(path, params, method) {
+    return fetch(apiUrl(path, params || {}), { method: method || 'GET', cache: 'no-store' })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          if (res.status === 403) {
+            logout();
+            throw new Error('Доступ истёк — введите код с экрана телефона заново');
+          }
+          if (!res.ok || !data || data.ok === false) {
+            throw new Error((data && data.error) || ('Ошибка сервера (' + res.status + ')'));
+          }
+          return data;
+        });
+      });
+  }
+
+  function showLogin(message) {
+    $('files-view').hidden = true;
+    $('login-view').hidden = false;
+    $('logout-btn').hidden = true;
+    $('device-name').textContent = '';
+    var err = $('login-error');
+    if (message) {
+      err.textContent = message;
+      err.hidden = false;
+    } else {
+      err.hidden = true;
+    }
+    $('code-input').focus();
+  }
+
+  function showFiles() {
+    $('login-view').hidden = true;
+    $('files-view').hidden = false;
+    $('logout-btn').hidden = false;
+  }
+
+  function logout() {
+    token = '';
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    stack = [];
+    entries = [];
+    showLogin();
+  }
+
+  function login() {
+    var code = $('code-input').value.trim();
+    var err = $('login-error');
+    if (!/^\d{6}$/.test(code)) {
+      err.textContent = 'Код — 6 цифр с экрана приложения faylik';
+      err.hidden = false;
+      return;
+    }
+    $('login-btn').disabled = true;
+    err.hidden = true;
+    fetch('/api/web/auth?code=' + encodeURIComponent(code), { method: 'POST', cache: 'no-store' })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = JSON.parse(text); } catch (e) {}
+          if (!res.ok || !data || !data.ok || !data.token) {
+            throw new Error((data && data.error) || ('Ошибка входа (' + res.status + ')'));
+          }
+          token = data.token;
+          try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+          $('device-name').textContent = data.name || '';
+          $('code-input').value = '';
+          showFiles();
+          enterRoot();
+        });
+      })
+      .catch(function (e) {
+        err.textContent = e.message;
+        err.hidden = false;
+      })
+      .then(function () {
+        $('login-btn').disabled = false;
+      });
+  }
+
+  function enterRoot() {
+    stack = [{ name: 'Память телефона', path: '@root' }];
+    loadDir('@root');
+  }
+
+  function currentPath() {
+    return stack.length ? stack[stack.length - 1].path : '@root';
+  }
+
+  function renderCrumbs() {
+    var box = $('crumbs');
+    box.textContent = '';
+    stack.forEach(function (c, i) {
+      if (i) box.appendChild(el('span', 'sep', '›'));
+      var b = el('button', 'crumb' + (i === stack.length - 1 ? ' current' : ''), c.name);
+      b.title = c.name;
+      b.addEventListener('click', function () {
+        if (i === stack.length - 1) return;
+        stack = stack.slice(0, i + 1);
+        loadDir(currentPath());
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function renderList() {
+    var tbody = $('rows');
+    tbody.textContent = '';
+    var root = currentPath() === '@root';
+    var list = entries.slice().sort(function (a, b) {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      return a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' });
+    });
+    var empty = $('empty');
+    if (!list.length) {
+      empty.textContent = root ? 'Телефон не отдал ни одного тома памяти' : 'Папка пуста';
+      empty.hidden = false;
+    } else {
+      empty.hidden = true;
+    }
+    list.forEach(function (entry) {
+      var tr = el('tr', 'row ' + (entry.is_dir ? 'folder' : 'file'));
+      var tdName = el('td');
+      var wrap = el('div', 'name-cell');
+      var icon = el('span', 'icon');
+      icon.innerHTML = entry.is_dir ? ICON_FOLDER : ICON_FILE;
+      wrap.appendChild(icon);
+      var name = el('span', 'entry-name', entry.name);
+      if (entry.is_dir) {
+        name.title = 'Открыть папку';
+        name.addEventListener('click', function () { openFolder(entry); });
+      } else {
+        name.title = entry.name;
+      }
+      wrap.appendChild(name);
+      tdName.appendChild(wrap);
+      tr.appendChild(tdName);
+
+      tr.appendChild(el('td', 'size-cell', entry.is_dir ? '—' : fmtSize(entry.size)));
+      tr.appendChild(el('td', 'date-cell', fmtDate(entry.mtime)));
+
+      var tdAct = el('td', 'actions-cell');
+      if (!entry.is_dir) {
+        var a = el('a', 'btn-link', 'Скачать');
+        a.href = apiUrl('file', { path: entry.path });
+        a.setAttribute('download', entry.name);
+        tdAct.appendChild(a);
+      }
+      if (!root) {
+        var ren = el('button', '', 'Переименовать');
+        ren.addEventListener('click', function () { renameEntry(entry); });
+        tdAct.appendChild(ren);
+        var del = el('button', '', 'Удалить');
+        del.addEventListener('click', function () { deleteEntry(entry); });
+        tdAct.appendChild(del);
+      }
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+    updateToolbar();
+  }
+
+  function updateToolbar() {
+    var root = currentPath() === '@root';
+    $('up-btn').disabled = stack.length <= 1 || busy;
+    $('upload-btn').disabled = root || busy;
+    $('mkdir-btn').disabled = root || busy;
+    $('toolbar-hint').textContent = root
+      ? 'Откройте «Внутреннюю память» или карту памяти, чтобы загружать файлы и создавать папки'
+      : (busy ? 'Идёт операция…' : 'Файлы можно перетащить в список');
+  }
+
+  function loadDir(path) {
+    busy = true;
+    updateToolbar();
+    setStatus('Загрузка списка…');
+    return api('list', { path: path })
+      .then(function (data) {
+        entries = data.entries || [];
+        if (data.path) {
+          stack[stack.length - 1].path = data.path;
+        }
+        busy = false;
+        renderCrumbs();
+        renderList();
+        setStatus('Элементов: ' + entries.length);
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  function openFolder(entry) {
+    stack.push({ name: entry.name, path: entry.path });
+    renderCrumbs();
+    loadDir(entry.path);
+  }
+
+  function refresh() {
+    loadDir(currentPath());
+  }
+
+  function renameEntry(entry) {
+    if (busy) return;
+    var name = prompt('Новое имя:', entry.name);
+    if (name === null) return;
+    name = name.trim();
+    if (!name || name === entry.name) return;
+    busy = true;
+    updateToolbar();
+    api('rename', { path: entry.path, new_name: name }, 'POST')
+      .then(function () {
+        busy = false;
+        setStatus('Переименовано: ' + name);
+        return loadDir(currentPath());
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  function deleteEntry(entry) {
+    if (busy) return;
+    var note = entry.is_dir ? 'Папка будет удалена со всем содержимым.' : 'Файл будет удалён с телефона.';
+    if (!confirm('Удалить «' + entry.name + '»?\n' + note)) return;
+    busy = true;
+    updateToolbar();
+    api('delete', { path: [entry.path] }, 'POST')
+      .then(function () {
+        busy = false;
+        setStatus('Удалено: ' + entry.name);
+        return loadDir(currentPath());
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  function makeFolder() {
+    if (busy) return;
+    var name = prompt('Имя новой папки:');
+    if (name === null) return;
+    name = name.trim();
+    if (!name) return;
+    busy = true;
+    updateToolbar();
+    api('mkdir', { path: currentPath(), name: name }, 'POST')
+      .then(function () {
+        busy = false;
+        setStatus('Папка создана: ' + name);
+        return loadDir(currentPath());
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  var UPLOAD_PARALLEL = 3;
+  var conflictResolve = null;
+
+  function askConflict(names) {
+    return new Promise(function (resolve) {
+      if (conflictResolve) {
+        var prev = conflictResolve;
+        conflictResolve = null;
+        prev(null);
+      }
+      conflictResolve = resolve;
+      var list = $('conflict-list');
+      list.textContent = '';
+      var maxShow = 200;
+      (names || []).slice(0, maxShow).forEach(function (n) {
+        list.appendChild(el('div', 'modal-item', String(n)));
+      });
+      if ((names || []).length > maxShow) {
+        list.appendChild(el('div', 'modal-more', '… и ещё ' + (names.length - maxShow)));
+      }
+      var total = (names || []).length;
+      $('conflict-count').textContent = total === 1
+        ? 'Файл с таким именем уже есть на телефоне:'
+        : 'Файлы с такими именами уже есть на телефоне (' + total + '):';
+      $('conflict-modal').hidden = false;
+      var first = $('conflict-copy');
+      if (first && first.focus) first.focus();
+    });
+  }
+
+  function answerConflict(mode) {
+    var box = $('conflict-modal');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    var resolve = conflictResolve;
+    conflictResolve = null;
+    if (resolve) resolve(mode || null);
+  }
+
+  function uploadFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length || busy) return;
+    if (currentPath() === '@root') {
+      setStatus('Сначала откройте папку, в которую загружать файлы', true);
+      return;
+    }
+    busy = true;
+    updateToolbar();
+    $('file-input').value = '';
+    var dest = currentPath();
+    api('list', { path: dest })
+      .then(function (data) {
+        var existing = {};
+        var existingDirs = {};
+        (data.entries || []).forEach(function (e) {
+          existing[e.name] = true;
+          if (e.is_dir) existingDirs[e.name] = true;
+        });
+        var conflicts = [];
+        files.forEach(function (f) {
+          if (existing[f.name] && conflicts.indexOf(f.name) < 0) conflicts.push(f.name);
+        });
+        if (!conflicts.length) {
+          startUpload(files, dest, 'copy', 0);
+          return;
+        }
+        askConflict(conflicts).then(function (choice) {
+          if (!choice) {
+            busy = false;
+            updateToolbar();
+            setStatus('Загрузка отменена');
+            return;
+          }
+          var list = files;
+          var skipped = 0;
+          if (choice === 'skip') {
+            list = files.filter(function (f) {
+              if (existing[f.name]) { skipped++; return false; }
+              return true;
+            });
+            if (!list.length) {
+              busy = false;
+              updateToolbar();
+              setStatus('Пропущено файлов: ' + skipped);
+              return;
+            }
+          }
+          startUpload(list, dest, choice, skipped);
+        });
+      })
+      .catch(function (e) {
+        busy = false;
+        updateToolbar();
+        setStatus(e.message, true);
+      });
+  }
+
+  function startUpload(files, dest, mode, skippedCount) {
+    var replace = mode === 'replace';
+    $('upload-box').hidden = false;
+    var totalBytes = 0;
+    files.forEach(function (f) { totalBytes += f.size || 0; });
+    var loaded = files.map(function () { return 0; });
+    var nextIndex = 0;
+    var active = 0;
+    var finished = 0;
+    var failed = 0;
+    var cancelled = false;
+    var activeXhrs = [];
+
+    function updateProgress() {
+      var sum = 0;
+      for (var i = 0; i < loaded.length; i++) sum += loaded[i];
+      $('upload-progress').value = totalBytes > 0 ? Math.round(sum * 100 / totalBytes) : 0;
+    }
+
+    function finishAll() {
+      if (cancelled) return;
+      $('upload-box').hidden = true;
+      busy = false;
+      var msg = failed
+        ? ('Загружено: ' + (files.length - failed) + ', с ошибками: ' + failed)
+        : ('Загружено файлов: ' + files.length);
+      if (skippedCount) msg += ' · пропущено: ' + skippedCount;
+      setStatus(msg, failed > 0);
+      loadDir(dest);
+    }
+
+    function pump() {
+      if (cancelled) return;
+      while (active < UPLOAD_PARALLEL && nextIndex < files.length) {
+        startOne(nextIndex++);
+      }
+      if (active === 0 && nextIndex >= files.length) {
+        finishAll();
+      }
+    }
+
+    function startOne(idx) {
+      var file = files[idx];
+      active++;
+      $('upload-label').textContent = 'Загрузка: ' + Math.min(finished + active, files.length) + ' из ' + files.length + ' · ' + file.name;
+      var xhr = new XMLHttpRequest();
+      activeXhrs.push(xhr);
+      var params = { path: dest, name: file.name };
+      if (replace) params.overwrite = '1';
+      xhr.open('POST', apiUrl('upload', params), true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (ev) {
+        if (ev.lengthComputable) {
+          loaded[idx] = ev.loaded;
+          updateProgress();
+        }
+      };
+      xhr.onload = function () {
+        active--;
+        if (cancelled) return;
+        var ok = false;
+        var errText = '';
+        try {
+          var data = JSON.parse(xhr.responseText);
+          ok = xhr.status === 200 && data && data.ok;
+          if (!ok && data && data.error) errText = String(data.error);
+        } catch (e) {}
+        loaded[idx] = file.size || 0;
+        updateProgress();
+        if (!ok) {
+          failed++;
+          if (xhr.status === 403) {
+            cancelled = true;
+            activeXhrs.forEach(function (x) { try { x.abort(); } catch (e) {} });
+            $('upload-box').hidden = true;
+            busy = false;
+            logout();
+            return;
+          }
+          setStatus('Не удалось загрузить «' + file.name + '»' + (errText ? ': ' + errText : ''), true);
+        }
+        finished++;
+        $('upload-label').textContent = 'Загрузка: ' + finished + ' из ' + files.length;
+        pump();
+      };
+      xhr.onerror = function () {
+        active--;
+        if (cancelled) return;
+        failed++;
+        loaded[idx] = file.size || 0;
+        updateProgress();
+        finished++;
+        setStatus('Ошибка сети при загрузке «' + file.name + '»', true);
+        pump();
+      };
+      xhr.send(file);
+    }
+
+    pump();
+  }
+
+  $('login-btn').addEventListener('click', login);
+  $('code-input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') login();
+  });
+  $('logout-btn').addEventListener('click', logout);
+  $('up-btn').addEventListener('click', function () {
+    if (stack.length > 1) {
+      stack.pop();
+      loadDir(currentPath());
+    }
+  });
+  $('refresh-btn').addEventListener('click', refresh);
+  $('mkdir-btn').addEventListener('click', makeFolder);
+  $('upload-btn').addEventListener('click', function () { $('file-input').click(); });
+  $('file-input').addEventListener('change', function () { uploadFiles(this.files); });
+  $('conflict-replace').addEventListener('click', function () { answerConflict('replace'); });
+  $('conflict-copy').addEventListener('click', function () { answerConflict('copy'); });
+  $('conflict-skip').addEventListener('click', function () { answerConflict('skip'); });
+  $('conflict-cancel').addEventListener('click', function () { answerConflict(null); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('conflict-modal').hidden) answerConflict(null);
+  });
+
+  var wrap = $('list-wrap');
+  wrap.addEventListener('dragover', function (e) {
+    if (currentPath() === '@root' || busy) return;
+    e.preventDefault();
+    document.body.classList.add('drop-active');
+  });
+  wrap.addEventListener('dragleave', function (e) {
+    if (!wrap.contains(e.relatedTarget)) document.body.classList.remove('drop-active');
+  });
+  wrap.addEventListener('drop', function (e) {
+    document.body.classList.remove('drop-active');
+    if (currentPath() === '@root' || busy) return;
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      uploadFiles(e.dataTransfer.files);
+    }
+  });
+
+  function start() {
+    if (!token) {
+      showLogin();
+      return;
+    }
+    showFiles();
+    api('info', {})
+      .then(function (data) {
+        $('device-name').textContent = data.name || '';
+        enterRoot();
+      })
+      .catch(function (e) {
+        if (token) showLogin(e.message);
+      });
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

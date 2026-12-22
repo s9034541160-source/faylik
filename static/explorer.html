@@ -1,0 +1,2106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>faylik — проводник</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f2ed;
+  --card: #ffffff;
+  --text: #1b1a17;
+  --muted: #77736a;
+  --line: #e4e0d7;
+  --accent: #2563eb;
+  --accent-text: #ffffff;
+  --err: #b91c1c;
+  --soft: #f8f6f1;
+  --sel: #dbe7ff;
+  --dir: #d79a2e;
+  --file: #848fa3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161a;
+    --card: #1e2026;
+    --text: #ecebe7;
+    --muted: #98968f;
+    --line: #2c2f37;
+    --accent: #5b8df5;
+    --accent-text: #0d1117;
+    --err: #f87171;
+    --soft: #24262d;
+    --sel: #24344f;
+    --dir: #e0ac4a;
+    --file: #9aa6ba;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.06); border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+.icon-btn { padding: 4px 9px; font-size: 14px; line-height: 1.2; }
+
+.app { height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  flex-shrink: 0;
+}
+.brand h1 { display: inline; font-size: 17px; margin: 0 8px 0 0; letter-spacing: -0.01em; }
+.brand .sub { color: var(--muted); font-size: 12px; }
+.top-actions { margin-left: auto; display: flex; gap: 8px; }
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+}
+.pane {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  min-height: 46px;
+  flex-shrink: 0;
+}
+.pane-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  flex: 1;
+}
+.crumbs::-webkit-scrollbar { display: none; }
+.crumb {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.crumb:hover:not(:disabled) { background: var(--soft); color: var(--text); border-color: transparent; }
+.crumb.current { color: var(--text); font-weight: 600; }
+.sep { color: var(--muted); font-size: 12px; }
+
+.tabs {
+  margin-left: auto;
+  display: inline-flex;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.tab { border: 0; background: transparent; color: var(--muted); padding: 4px 9px; border-radius: 8px; font-size: 12.5px; }
+.tab.active { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.grow { flex: 1; }
+
+.list { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.list.drop-target { outline: 2px dashed var(--accent); outline-offset: -5px; background: var(--soft); border-radius: 12px; }
+.row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 72px 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: default;
+  user-select: none;
+}
+.row:hover { background: var(--soft); }
+.row.selected { background: var(--sel); }
+.row.cut .name, .row.cut .ico, .row.cut .size, .row.cut .date { opacity: .45; }
+.row[draggable="true"] { cursor: grab; }
+.list-head {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 72px 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: -6px;
+  background: var(--card);
+  z-index: 2;
+}
+.list-head .col {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  border-radius: 4px;
+}
+.list-head .col:hover { color: var(--text); border-color: transparent; }
+.list-head .col-size, .list-head .col-mtime { text-align: right; }
+.ico { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; }
+.ico svg { width: 18px; height: 18px; display: block; }
+.ico.dir { color: var(--dir); }
+.ico.file { color: var(--file); }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.size { color: var(--muted); font-size: 12px; text-align: right; min-width: 0; white-space: nowrap; }
+.date { color: var(--muted); font-size: 12px; text-align: right; min-width: 0; white-space: nowrap; }
+.empty { color: var(--muted); font-size: 13px; padding: 16px 10px; margin: 0; text-align: center; }
+.pane-foot {
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 30px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect { padding: 16px; overflow: auto; display: grid; gap: 12px; align-content: start; }
+.hint { margin: 0; color: var(--muted); font-size: 13px; }
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; }
+.form-row.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+input {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  width: 100%;
+  min-width: 0;
+}
+input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
+.form-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.error { color: var(--err); font-size: 13px; overflow-wrap: anywhere; }
+.devices { display: grid; gap: 8px; }
+.device {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.device-name { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+.phone-browser { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.crumbs-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.qr {
+  width: 216px;
+  height: 216px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.qr svg { width: 100%; height: 100%; display: block; }
+.pair-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; }
+.pair-info { display: grid; gap: 10px; justify-items: start; min-width: 0; }
+.pair-state { font-weight: 600; font-size: 14px; }
+.pair-state.err { color: var(--err); }
+.pairs { display: grid; gap: 8px; }
+.pairs-title { font-size: 12px; color: var(--muted); font-weight: 600; }
+.pairs-list { display: grid; gap: 8px; }
+.pair-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pair-row.current { border-color: var(--accent); }
+.pair-text { display: grid; gap: 2px; min-width: 0; margin-right: auto; }
+.pair-name { font-weight: 600; overflow-wrap: anywhere; }
+.pair-meta { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.pair-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-size: 13px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--card);
+}
+.btn-link:hover { border-color: var(--muted); }
+@media (max-width: 640px) {
+  .pair-wrap { grid-template-columns: 1fr; justify-items: center; }
+  .pair-info { justify-items: center; text-align: center; }
+}
+
+.ctx-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 220px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .3);
+  display: grid;
+  gap: 1px;
+}
+.ctx-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ctx-item:hover:not(:disabled) { background: var(--soft); border-color: transparent; }
+.ctx-item.danger { color: var(--err); }
+.ctx-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+  padding: 16px;
+}
+.modal-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 80vh;
+  overflow: auto;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, .4);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.modal-head span { overflow-wrap: anywhere; }
+.props-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  font-size: 13px;
+}
+.props-body .k { color: var(--muted); white-space: nowrap; }
+.props-body .v { overflow-wrap: anywhere; }
+.conflict-text { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.conflict-list {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  background: var(--soft);
+}
+.conflict-item { padding: 1px 0; overflow-wrap: anywhere; }
+.conflict-more { color: var(--muted); padding: 1px 0; }
+.conflict-hint { font-size: 12px; color: var(--muted); margin-bottom: 12px; line-height: 1.45; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.modal-actions .grow { flex: 1; }
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  font-size: 13px;
+  min-height: 38px;
+  flex-shrink: 0;
+}
+#status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; color: var(--muted); }
+#status-text.err { color: var(--err); }
+.job { display: flex; align-items: center; gap: 10px; flex-shrink: 0; max-width: 62%; }
+.job-text { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-bar {
+  width: 180px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+.job-bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .2s; }
+.job-bar.indeterminate > i { width: 40%; position: absolute; animation: slide 1.1s ease-in-out infinite; }
+@keyframes slide { 0% { left: -40%; } 100% { left: 100%; } }
+
+@media (max-width: 1000px) {
+  .row .date, .list-head .col-mtime { display: none; }
+  .row, .list-head { grid-template-columns: 22px minmax(0, 1fr) 72px; }
+}
+@media (max-width: 860px) {
+  body { overflow: auto; }
+  .app { height: auto; min-height: 100vh; }
+  .panes { grid-template-columns: 1fr; }
+  .pane { min-height: 62vh; }
+  .job-text { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><h1>faylik</h1><span class="sub">проводник: компьютер ↔ телефон</span></div>
+    <div class="top-actions">
+      <button id="btn-refresh-all" title="Обновить обе панели">Обновить</button>
+    </div>
+  </header>
+
+  <div class="panes">
+    <section class="pane" id="pane-left">
+      <div class="pane-head">
+        <div class="pane-title">Компьютер</div>
+        <div class="crumbs" id="left-crumbs"></div>
+      </div>
+      <div class="toolbar">
+        <button id="left-up" class="icon-btn" title="На уровень вверх">↑</button>
+        <button data-left="mkdir">Новая папка</button>
+        <button data-left="rename">Переименовать</button>
+        <button data-left="delete">Удалить</button>
+        <span class="grow"></span>
+        <button id="left-to-phone" class="primary" title="Скопировать выбранное в открытую папку телефона">На телефон →</button>
+      </div>
+      <div class="list" id="left-list"></div>
+      <div class="pane-foot" id="left-foot"></div>
+    </section>
+
+    <section class="pane" id="pane-right">
+      <div class="pane-head">
+        <div class="pane-title">Телефон</div>
+        <div class="tabs" role="tablist">
+          <button class="tab" id="tab-app" role="tab">Приложение</button>
+          <button class="tab" id="tab-ftp" role="tab">Wi‑Fi · FTP</button>
+          <button class="tab" id="tab-mtp" role="tab">USB · MTP</button>
+        </div>
+      </div>
+
+      <div class="connect" id="ftp-form">
+        <p class="hint">Включите FTP‑сервер на телефоне (файловый менеджер → «FTP» / «Передача по сети») и введите адрес с экрана телефона. Телефон и компьютер должны быть в одной сети Wi‑Fi. Сервер увидит всю память телефона.</p>
+        <div class="form-row">
+          <label>Адрес<input id="ftp-host" placeholder="192.168.1.50" inputmode="url" autocomplete="off" spellcheck="false"></label>
+          <label>Порт<input id="ftp-port" value="2121" inputmode="numeric" autocomplete="off"></label>
+        </div>
+        <div class="form-row two">
+          <label>Логин<input id="ftp-user" placeholder="anonymous" autocomplete="off" spellcheck="false"></label>
+          <label>Пароль<input id="ftp-pass" type="password" placeholder="если задан" autocomplete="off"></label>
+        </div>
+        <div class="form-actions">
+          <button id="ftp-connect" class="primary">Подключиться</button>
+          <span class="error" id="ftp-error"></span>
+        </div>
+      </div>
+
+      <div class="connect" id="mtp-panel" hidden>
+        <p class="hint">Подключите телефон кабелем, разблокируйте экран и выберите на телефоне режим «Передача файлов» (MTP). Проводник увидит память телефона так же, как проводник Windows.</p>
+        <div class="form-actions">
+          <button id="mtp-find" class="primary">Найти телефон</button>
+          <span class="error" id="mtp-error"></span>
+        </div>
+        <div id="mtp-devices" class="devices"></div>
+      </div>
+
+      <div class="connect" id="app-panel" hidden>
+        <p class="hint">Установите на телефон приложение <b>faylik</b> и отсканируйте этот QR‑код в приложении — подключение произойдёт само. Если приложения ещё нет, наведите на код обычную камеру телефона: откроется страница со ссылкой на скачивание.</p>
+        <div class="pair-state" id="pair-state">Проверяю подключение…</div>
+        <div class="pairs" id="pairs-box" hidden>
+          <div class="pairs-title">Ранее подключённые</div>
+          <div class="pairs-list" id="pairs-list"></div>
+        </div>
+        <div class="pair-wrap" id="pair-wrap" hidden>
+          <div id="pair-qr" class="qr" aria-label="QR-код для подключения приложения"></div>
+          <div class="pair-info">
+            <select id="pair-alt" hidden aria-label="Другой адрес компьютера"></select>
+            <div class="form-actions">
+              <a id="apk-link" class="btn-link" href="/app.apk">Скачать APK для телефона</a>
+              <button id="pair-refresh">Новый QR‑код</button>
+            </div>
+            <p class="hint" id="pair-url"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-browser" id="phone-browser" hidden>
+        <div class="crumbs-bar">
+          <button id="right-up" class="icon-btn" title="На уровень вверх">↑</button>
+          <div class="crumbs" id="right-crumbs"></div>
+        </div>
+        <div class="toolbar">
+          <button id="right-mkdir">Новая папка</button>
+          <button id="right-rename">Переименовать</button>
+          <button id="right-delete">Удалить</button>
+          <button id="right-app-reconnect" hidden title="Отключить телефон (подключиться снова можно из списка сохранённых или по QR‑коду)">Отключить</button>
+          <span class="grow"></span>
+          <button id="right-to-pc" class="primary" title="Скопировать выбранное в открытую папку компьютера">← На компьютер</button>
+        </div>
+        <div class="list" id="right-list"></div>
+        <div class="pane-foot" id="right-foot"></div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="statusbar">
+    <span id="status-text">Готово</span>
+    <div class="job" id="job" hidden>
+      <div class="job-text" id="job-text"></div>
+      <div class="job-bar" id="job-bar"><i id="job-fill"></i></div>
+    </div>
+  </footer>
+</div>
+
+<div id="ctx-menu" class="ctx-menu" hidden></div>
+<div id="props-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><span id="props-title">Свойства</span><button id="props-close">Закрыть</button></div>
+    <div id="props-body" class="props-body"></div>
+  </div>
+</div>
+<div id="conflict-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><span>Файлы уже есть</span></div>
+    <div id="conflict-count" class="conflict-text"></div>
+    <div id="conflict-list" class="conflict-list"></div>
+    <div class="conflict-hint">«Копировать» — сохранить оба файла (новый получит имя с «(1)»). «Заменить» — перезаписать файлы в пункте назначения. «Пропустить» — не копировать совпадающие.</div>
+    <div class="modal-actions">
+      <button id="conflict-replace">Заменить</button>
+      <button id="conflict-copy" class="primary">Копировать</button>
+      <button id="conflict-skip">Пропустить</button>
+      <span class="grow"></span>
+      <button id="conflict-cancel">Отмена</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/qrcode.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var TOKEN = /*__TOKEN__*/null;
+
+  var ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4.1c.7 0 1.4.3 1.9.8L13 6.5h5.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
+  var ICON_FILE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 3h7.2L18.5 7.8V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 1.8V19.2h9.2V8.6h-3.6V4.8z"/></svg>';
+
+  var state = {
+    left: {
+      path: '@home', parent: null, crumbs: [], entries: [], sel: new Set(), lastIndex: -1,
+      loading: false, writable: false, sortKey: 'name', sortDir: 1, view: []
+    },
+    right: {
+      backend: 'app', mode: 'app-pair', stack: [], entries: [], sel: new Set(), lastIndex: -1,
+      loading: false, connected: false, navigating: false, sortKey: 'name', sortDir: 1, view: []
+    },
+    job: null,
+    pollTimer: null,
+    pairTimer: null,
+    pairUrls: [],
+    pairIndex: 0,
+    pairs: [],
+    pairWaiting: false,
+    dragData: null,
+    activePane: 'left',
+    clipboard: null,
+    jobSkipped: 0
+  };
+  var conflictResolve = null;
+
+  function $(sel) { return document.querySelector(sel); }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function api(path, payload) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': TOKEN },
+      body: JSON.stringify(payload || {}),
+      cache: 'no-store'
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        if (!res.ok || !data || data.ok === false) {
+          throw new Error((data && data.error) || ('Ошибка сервера (' + res.status + ')'));
+        }
+        return data;
+      });
+    });
+  }
+
+  function setStatus(text, isError) {
+    var node = $('#status-text');
+    node.textContent = text || 'Готово';
+    node.classList.toggle('err', !!isError);
+  }
+
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' Б';
+    var units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+    var u = -1;
+    do { n /= 1024; u++; } while (n >= 1024 && u < units.length - 1);
+    return n.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' ' + units[u];
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function fmtDate(ts) {
+    var d = new Date(ts * 1000);
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+  }
+
+  function paneState(pane) { return pane === 'left' ? state.left : state.right; }
+
+  function selectedEntries(pane) {
+    var st = paneState(pane);
+    return st.entries.filter(function (e) { return st.sel.has(e.name); });
+  }
+
+  function lookupEntry(pane, name) {
+    var st = paneState(pane);
+    for (var i = 0; i < st.entries.length; i++) {
+      if (st.entries[i].name === name) return st.entries[i];
+    }
+    return null;
+  }
+
+  function footText(st) {
+    var sel = st.entries.filter(function (e) { return st.sel.has(e.name); });
+    var text = st.entries.length + ' эл.';
+    if (sel.length) {
+      var bytes = sel.reduce(function (sum, e) { return sum + (e.is_dir ? 0 : (e.size || 0)); }, 0);
+      text += ' · выбрано: ' + sel.length + (bytes ? ' · ' + fmtSize(bytes) : '');
+    }
+    return text;
+  }
+
+  function sortedEntries(st) {
+    var list = st.entries.slice();
+    var key = st.sortKey || 'name';
+    var dir = st.sortDir || 1;
+    list.sort(function (a, b) {
+      if (!!a.is_dir !== !!b.is_dir) return a.is_dir ? -1 : 1;
+      var cmp = 0;
+      if (key === 'size') cmp = (a.size || 0) - (b.size || 0);
+      else if (key === 'mtime') cmp = (a.mtime || 0) - (b.mtime || 0);
+      else cmp = String(a.name).localeCompare(String(b.name), 'ru', { sensitivity: 'base', numeric: true });
+      if (cmp === 0) cmp = String(a.name).localeCompare(String(b.name), 'ru', { sensitivity: 'base', numeric: true });
+      return cmp * dir;
+    });
+    return list;
+  }
+
+  function makeHead(pane) {
+    var st = paneState(pane);
+    var head = el('div', 'list-head');
+    head.appendChild(el('span', 'ico-space'));
+    [['name', 'Имя'], ['size', 'Размер'], ['mtime', 'Дата']].forEach(function (col) {
+      var label = col[1] + (st.sortKey === col[0] ? (st.sortDir > 0 ? ' ▲' : ' ▼') : '');
+      var b = el('button', 'col col-' + col[0], label);
+      b.title = 'Сортировать по: ' + col[1].toLowerCase();
+      b.addEventListener('click', function () { toggleSort(pane, col[0]); });
+      head.appendChild(b);
+    });
+    return head;
+  }
+
+  function toggleSort(pane, key) {
+    var st = paneState(pane);
+    if (st.sortKey === key) st.sortDir = -(st.sortDir || 1);
+    else { st.sortKey = key; st.sortDir = 1; }
+    renderPane(pane);
+  }
+
+  function selectAll(pane) {
+    var st = paneState(pane);
+    st.sel = new Set(st.entries.map(function (e) { return e.name; }));
+    st.lastIndex = -1;
+    renderPane(pane);
+  }
+
+  function isCutEntry(pane, entry) {
+    var cb = state.clipboard;
+    if (!cb || !cb.cut || cb.pane !== pane) return false;
+    return cb.items.some(function (it) { return it.path === entry.path; });
+  }
+
+  function viewEntry(st, index) {
+    return (st.view && st.view[index]) || st.entries[index];
+  }
+
+  // ------------------------------------------------------------ левая панель
+
+  function canDrag(pane, entry) {
+    if (pane === 'left') {
+      return state.left.writable && !state.left.path.startsWith('@');
+    }
+    return state.right.mode === 'browser' && state.right.connected;
+  }
+
+  function makeRow(pane, entry, index) {
+    var st = paneState(pane);
+    var cls = 'row';
+    if (st.sel.has(entry.name)) cls += ' selected';
+    if (isCutEntry(pane, entry)) cls += ' cut';
+    var row = el('div', cls);
+    row.dataset.index = String(index);
+    row.dataset.name = entry.name;
+    row.draggable = canDrag(pane, entry);
+    var ico = el('span', 'ico ' + (entry.is_dir ? 'dir' : 'file'));
+    ico.innerHTML = entry.is_dir ? ICON_FOLDER : ICON_FILE;
+    var name = el('span', 'name', entry.name);
+    name.title = entry.name;
+    var size = el('span', 'size', '');
+    if (typeof entry.free === 'number' && typeof entry.total === 'number') {
+      size.textContent = fmtSize(entry.free) + ' своб.';
+      size.title = 'Свободно ' + fmtSize(entry.free) + ' из ' + fmtSize(entry.total);
+    } else if (!entry.is_dir) {
+      size.textContent = fmtSize(entry.size);
+    }
+    var date = el('span', 'date', entry.mtime ? fmtDate(entry.mtime) : '');
+    row.appendChild(ico);
+    row.appendChild(name);
+    row.appendChild(size);
+    row.appendChild(date);
+    row.addEventListener('click', function (e) { onRowClick(pane, index, e); });
+    row.addEventListener('dblclick', function () { onRowOpen(pane, index); });
+    row.addEventListener('dragstart', function (e) { onDragStart(pane, index, e); });
+    row.addEventListener('dragend', function () { state.dragData = null; });
+    return row;
+  }
+
+  function onRowClick(pane, index, e) {
+    var st = paneState(pane);
+    var entry = viewEntry(st, index);
+    if (!entry) return;
+    var view = st.view || st.entries;
+    if (e.shiftKey && st.lastIndex >= 0 && st.lastIndex < view.length) {
+      var a = Math.min(st.lastIndex, index);
+      var b = Math.max(st.lastIndex, index);
+      for (var i = a; i <= b; i++) st.sel.add(view[i].name);
+    } else if (e.ctrlKey || e.metaKey) {
+      if (st.sel.has(entry.name)) st.sel.delete(entry.name);
+      else st.sel.add(entry.name);
+      st.lastIndex = index;
+    } else {
+      st.sel.clear();
+      st.sel.add(entry.name);
+      st.lastIndex = index;
+    }
+    renderPane(pane);
+  }
+
+  function onRowOpen(pane, index) {
+    var st = paneState(pane);
+    var entry = viewEntry(st, index);
+    if (!entry) return;
+    if (entry.is_dir) {
+      enterDir(pane, entry);
+    } else if (pane === 'left') {
+      localOpen(entry);
+    } else {
+      copyRightToPc([entry]);
+    }
+  }
+
+  function localOpen(entry) {
+    api('api/local/open', { path: entry.path }).catch(function (e) { setStatus(e.message, true); });
+  }
+
+  function enterDir(pane, entry) {
+    if (pane === 'left') {
+      loadLeft(entry.path);
+      return;
+    }
+    var r = state.right;
+    if (r.mode !== 'browser' || !r.connected) return;
+    r.stack.push({ path: entry.path, name: entry.name });
+    r.navigating = true;
+    loadRight();
+  }
+
+  function renderLeft() {
+    var l = state.left;
+    var crumbs = $('#left-crumbs');
+    crumbs.textContent = '';
+    l.crumbs.forEach(function (c, i) {
+      if (i) crumbs.appendChild(el('span', 'sep', '›'));
+      var b = el('button', 'crumb' + (i === l.crumbs.length - 1 ? ' current' : ''), c.name);
+      b.title = c.path;
+      b.addEventListener('click', function () { loadLeft(c.path); });
+      crumbs.appendChild(b);
+    });
+    $('#left-up').disabled = !l.parent;
+
+    var list = $('#left-list');
+    list.textContent = '';
+    var view = sortedEntries(l);
+    l.view = view;
+    list.appendChild(makeHead('left'));
+    if (!l.entries.length) {
+      list.appendChild(el('div', 'empty', l.loading ? 'Загрузка…' : 'Папка пуста'));
+    }
+    view.forEach(function (entry, i) { list.appendChild(makeRow('left', entry, i)); });
+    $('#left-foot').textContent = 'Компьютер · ' + footText(l);
+    updateLeftButtons();
+  }
+
+  function updateLeftButtons() {
+    var l = state.left;
+    var sel = selectedEntries('left');
+    var running = jobRunning();
+    $('#left-up').disabled = !l.parent;
+    $('[data-left="mkdir"]').disabled = !l.writable || running;
+    $('[data-left="rename"]').disabled = !l.writable || sel.length !== 1 || running;
+    $('[data-left="delete"]').disabled = !l.writable || !sel.length || running;
+    var r = state.right;
+    var rConnected = r.mode === 'browser' && r.connected;
+    $('#left-to-phone').disabled = !l.writable || !sel.length || !rConnected || running;
+  }
+
+  function loadLeft(path) {
+    var l = state.left;
+    l.loading = true;
+    renderLeft();
+    return api('api/local/list', { path: path })
+      .then(function (data) {
+        l.path = data.path;
+        l.parent = data.parent;
+        l.crumbs = data.crumbs || [];
+        l.entries = data.entries || [];
+        l.writable = !!data.writable;
+        l.sel.clear();
+        l.lastIndex = -1;
+        setStatus('Готово');
+      })
+      .catch(function (e) {
+        setStatus(e.message, true);
+      })
+      .then(function () {
+        l.loading = false;
+        renderLeft();
+      });
+  }
+
+  function actLeft(action) {
+    var l = state.left;
+    var sel = selectedEntries('left');
+    var run = function () {
+      if (action === 'mkdir') {
+        var name = prompt('Имя новой папки:');
+        if (name === null) return Promise.resolve();
+        return api('api/local/mkdir', { path: l.path, name: name }).then(function () {
+          setStatus('Папка создана');
+          return loadLeft(l.path);
+        });
+      }
+      if (action === 'rename') {
+        if (sel.length !== 1) return Promise.resolve();
+        var newName = prompt('Новое имя:', sel[0].name);
+        if (newName === null) return Promise.resolve();
+        return api('api/local/rename', { path: sel[0].path, new_name: newName }).then(function () {
+          return loadLeft(l.path);
+        });
+      }
+      if (action === 'delete') {
+        if (!sel.length) return Promise.resolve();
+        if (!confirm('Удалить выбранное (' + sel.length + ')?\nНа компьютере файлы будут перемещены в корзину.')) return Promise.resolve();
+        return api('api/local/delete', { paths: sel.map(function (e) { return e.path; }) }).then(function () {
+          setStatus('Удалено: ' + sel.length);
+          return loadLeft(l.path);
+        });
+      }
+      return Promise.resolve();
+    };
+    run().catch(function (e) { setStatus(e.message, true); });
+  }
+
+  // ------------------------------------------------------------ правая панель
+
+  function renderRight() {
+    var r = state.right;
+    $('#tab-app').classList.toggle('active', r.backend === 'app');
+    $('#tab-ftp').classList.toggle('active', r.backend === 'ftp');
+    $('#tab-mtp').classList.toggle('active', r.backend === 'mtp');
+    $('#ftp-form').hidden = r.mode !== 'ftp-form';
+    $('#mtp-panel').hidden = r.mode !== 'mtp-chooser';
+    $('#app-panel').hidden = r.mode !== 'app-pair';
+    $('#phone-browser').hidden = r.mode !== 'browser';
+    if (r.mode !== 'browser') return;
+
+    var crumbs = $('#right-crumbs');
+    crumbs.textContent = '';
+    r.stack.forEach(function (c, i) {
+      if (i) crumbs.appendChild(el('span', 'sep', '›'));
+      var b = el('button', 'crumb' + (i === r.stack.length - 1 ? ' current' : ''), c.name);
+      b.title = c.name;
+      b.addEventListener('click', function () {
+        if (c.path === '@mtp') { showMtpChooser(); return; }
+        r.stack = r.stack.slice(0, i + 1);
+        r.navigating = false;
+        loadRight();
+      });
+      crumbs.appendChild(b);
+    });
+    $('#right-up').disabled = r.stack.length <= 1;
+
+    var list = $('#right-list');
+    list.textContent = '';
+    var view = sortedEntries(r);
+    r.view = view;
+    list.appendChild(makeHead('right'));
+    if (!r.entries.length) {
+      list.appendChild(el('div', 'empty', r.loading ? 'Загрузка…' : 'Папка пуста'));
+    }
+    view.forEach(function (entry, i) { list.appendChild(makeRow('right', entry, i)); });
+    var suffix = r.backend === 'mtp' ? ' · переименование по USB недоступно'
+      : (r.backend === 'app' ? ' · приложение faylik' : '');
+    $('#right-foot').textContent = 'Телефон · ' + footText(r) + suffix;
+    $('#right-app-reconnect').hidden = r.backend !== 'app';
+    updateRightButtons();
+  }
+
+  function updateRightButtons() {
+    var r = state.right;
+    var sel = selectedEntries('right');
+    var running = jobRunning();
+    var l = state.left;
+    $('#right-up').disabled = r.stack.length <= 1;
+    $('#right-mkdir').disabled = !r.connected || running;
+    $('#right-rename').disabled = r.backend === 'mtp' || sel.length !== 1 || running;
+    $('#right-delete').disabled = !sel.length || running;
+    $('#right-to-pc').disabled = !sel.length || !l.writable || running;
+  }
+
+  function loadRight() {
+    var r = state.right;
+    if (r.mode !== 'browser' || !r.stack.length) return Promise.resolve();
+    var top = r.stack[r.stack.length - 1];
+    if (top.path === '@mtp') {
+      showMtpChooser();
+      return Promise.resolve();
+    }
+    r.loading = true;
+    renderRight();
+    return api('api/phone/list', { backend: r.backend, path: top.path })
+      .then(function (data) {
+        r.entries = data.entries || [];
+        r.sel.clear();
+        r.lastIndex = -1;
+        setStatus('Готово');
+      })
+      .catch(function (e) {
+        setStatus(e.message, true);
+        if (r.navigating && r.stack.length > 1) r.stack.pop();
+      })
+      .then(function () {
+        r.navigating = false;
+        r.loading = false;
+        renderRight();
+      });
+  }
+
+  function showMtpChooser() {
+    var r = state.right;
+    r.mode = 'mtp-chooser';
+    r.connected = false;
+    r.stack = [];
+    r.entries = [];
+    r.sel.clear();
+    r.lastIndex = -1;
+    renderRight();
+    updateLeftButtons();
+    mtpFind();
+  }
+
+  function switchBackend(backend) {
+    var r = state.right;
+    if (r.backend === backend) return;
+    stopPairPoll();
+    r.backend = backend;
+    r.connected = false;
+    r.stack = [];
+    r.entries = [];
+    r.sel.clear();
+    r.lastIndex = -1;
+    r.navigating = false;
+    if (backend === 'ftp') {
+      r.mode = 'ftp-form';
+      $('#ftp-error').textContent = '';
+      renderRight();
+      updateLeftButtons();
+    } else if (backend === 'mtp') {
+      r.mode = 'mtp-chooser';
+      $('#mtp-devices').textContent = '';
+      $('#mtp-error').textContent = '';
+      renderRight();
+      updateLeftButtons();
+      mtpFind();
+    } else {
+      r.mode = 'app-pair';
+      renderRight();
+      updateLeftButtons();
+      startAppFlow();
+    }
+  }
+
+  function ftpConnect() {
+    var host = $('#ftp-host').value.trim();
+    var port = parseInt($('#ftp-port').value, 10) || 2121;
+    var user = $('#ftp-user').value.trim();
+    var pass = $('#ftp-pass').value;
+    var errEl = $('#ftp-error');
+    var btn = $('#ftp-connect');
+    errEl.textContent = '';
+    if (!host) { errEl.textContent = 'Укажите адрес с экрана телефона'; return; }
+    btn.disabled = true;
+    btn.textContent = 'Подключение…';
+    api('api/session', { backend: 'ftp', host: host, port: port, user: user, pass: pass })
+      .then(function (data) {
+        try { localStorage.setItem('faylik-explorer-ftp', JSON.stringify({ host: host, port: port, user: user })); } catch (e) {}
+        var r = state.right;
+        r.connected = true;
+        r.mode = 'browser';
+        r.stack = [{ path: data.path || '/', name: 'Телефон (FTP)' }];
+        r.entries = data.entries || [];
+        r.sel.clear();
+        r.lastIndex = -1;
+        renderRight();
+        updateLeftButtons();
+        setStatus('FTP подключён');
+      })
+      .catch(function (e) { errEl.textContent = e.message; })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = 'Подключиться';
+      });
+  }
+
+  function mtpFind() {
+    var errEl = $('#mtp-error');
+    var box = $('#mtp-devices');
+    var btn = $('#mtp-find');
+    errEl.textContent = '';
+    box.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Ищу…';
+    api('api/mtp/devices', {})
+      .then(function (data) {
+        if (!data.devices.length) {
+          box.appendChild(el('p', 'hint', 'Телефон не найден. Проверьте кабель, разблокируйте экран и выберите на телефоне режим «Передача файлов» (MTP), затем нажмите «Найти телефон» ещё раз.'));
+          return;
+        }
+        data.devices.forEach(function (dev) {
+          var card = el('div', 'device');
+          card.appendChild(el('div', 'device-name', dev.name));
+          dev.roots.forEach(function (root) {
+            var b = el('button', 'device-root', root.name);
+            b.addEventListener('click', function () { openMtpRoot(dev.name, root); });
+            card.appendChild(b);
+          });
+          box.appendChild(card);
+        });
+      })
+      .catch(function (e) { errEl.textContent = e.message; })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = 'Найти телефон';
+      });
+  }
+
+  function openMtpRoot(deviceName, root) {
+    var r = state.right;
+    r.connected = true;
+    r.mode = 'browser';
+    r.stack = [
+      { path: '@mtp', name: 'Телефон' },
+      { path: root.path, name: deviceName + ' · ' + root.name }
+    ];
+    r.entries = [];
+    r.sel.clear();
+    r.lastIndex = -1;
+    r.navigating = true;
+    loadRight();
+  }
+
+  function stopPairPoll() {
+    if (state.pairTimer !== null) {
+      clearInterval(state.pairTimer);
+      state.pairTimer = null;
+    }
+  }
+
+  function drawPairQr() {
+    var urls = state.pairUrls || [];
+    var url = urls[state.pairIndex] || urls[0];
+    var box = $('#pair-qr');
+    box.textContent = '';
+    $('#pair-url').textContent = '';
+    if (!url) return;
+    var qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+    $('#pair-url').textContent = url;
+    $('#apk-link').href = url.split('/pair/')[0] + '/app.apk';
+  }
+
+  function fillPairSelect() {
+    var sel = $('#pair-alt');
+    var urls = state.pairUrls || [];
+    sel.textContent = '';
+    sel.hidden = urls.length <= 1;
+    if (urls.length <= 1) return;
+    urls.forEach(function (u, i) {
+      var opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = new URL(u).host;
+      sel.appendChild(opt);
+    });
+    sel.value = String(state.pairIndex);
+  }
+
+  function setPairState(text, isError) {
+    var node = $('#pair-state');
+    node.textContent = text;
+    node.classList.toggle('err', !!isError);
+  }
+
+  function renderPairs() {
+    var box = $('#pairs-box');
+    var list = $('#pairs-list');
+    list.textContent = '';
+    var pairs = state.pairs || [];
+    box.hidden = !pairs.length;
+    pairs.forEach(function (p) {
+      var row = el('div', 'pair-row' + (p.current ? ' current' : ''));
+      var text = el('div', 'pair-text');
+      text.appendChild(el('div', 'pair-name', p.name + (p.current ? ' · подключён' : '')));
+      var meta = p.host || '';
+      if (p.last) meta += (meta ? ' · ' : '') + fmtFullDate(p.last);
+      text.appendChild(el('div', 'pair-meta', meta));
+      row.appendChild(text);
+      var actions = el('div', 'pair-actions');
+      if (!p.current) {
+        var b = el('button', 'primary', 'Подключиться');
+        b.addEventListener('click', function () { connectSaved(p.id, b); });
+        actions.appendChild(b);
+      }
+      var forget = el('button', '', 'Забыть');
+      forget.title = 'Удалить из сохранённых';
+      forget.addEventListener('click', function () { forgetPair(p.id, forget); });
+      actions.appendChild(forget);
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+  }
+
+  function startAppFlow() {
+    stopPairPoll();
+    state.pairWaiting = false;
+    $('#pair-wrap').hidden = true;
+    setPairState('Проверяю подключение…');
+    api('api/app/status', {}).then(function (data) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      if (data.paired) {
+        enterAppBrowser(data.name);
+        return;
+      }
+      state.pairs = data.pairs || [];
+      renderPairs();
+      if (data.connecting) {
+        state.pairWaiting = true;
+        setPairState('Ищу сохранённый телефон…');
+        state.pairTimer = setInterval(pollPair, 500);
+        return;
+      }
+      if (state.pairs.length && data.auto) {
+        autoConnectSaved();
+        return;
+      }
+      requestPairCode();
+    }).catch(function (e) {
+      setPairState(e.message, true);
+    });
+  }
+
+  function autoConnectSaved() {
+    var first = state.pairs[0];
+    if (!first) { requestPairCode(); return; }
+    setPairState('Подключаюсь к «' + first.name + '»…');
+    api('api/app/reconnect', {}).then(function (data) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      enterAppBrowser(data.name);
+    }).catch(function (e) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      setPairState(e.message, true);
+      requestPairCode(true);
+    });
+  }
+
+  function connectSaved(id, btn) {
+    stopPairPoll();
+    var pair = (state.pairs || []).filter(function (p) { return p.id === id; })[0];
+    setPairState('Подключаюсь' + (pair ? ' к «' + pair.name + '»' : '') + '…');
+    if (btn) btn.disabled = true;
+    api('api/app/connect', { id: id }).then(function (data) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      enterAppBrowser(data.name);
+    }).catch(function (e) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      setPairState(e.message, true);
+      requestPairCode(true);
+    });
+  }
+
+  function forgetPair(id, btn) {
+    if (btn) btn.disabled = true;
+    api('api/app/forget', { id: id }).then(function (data) {
+      state.pairs = data.pairs || [];
+      renderPairs();
+      if (state.right.backend !== 'app') return;
+      if (state.right.mode === 'app-pair' && data.paired) {
+        enterAppBrowser(data.name);
+      } else if (!state.pairs.length && state.right.mode === 'app-pair') {
+        setPairState('Ожидаю сканирование QR‑кода телефоном…');
+      }
+    }).catch(function (e) {
+      if (btn) btn.disabled = false;
+      setPairState(e.message, true);
+    });
+  }
+
+  function requestPairCode(keepState) {
+    stopPairPoll();
+    state.pairWaiting = false;
+    if (!keepState) setPairState('Ожидаю сканирование QR‑кода телефоном…');
+    api('api/app/paircode', {}).then(function (data) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') return;
+      state.pairUrls = data.urls || [];
+      state.pairIndex = 0;
+      $('#pair-wrap').hidden = false;
+      fillPairSelect();
+      drawPairQr();
+      state.pairTimer = setInterval(pollPair, 1500);
+    }).catch(function (e) {
+      setPairState(e.message, true);
+    });
+  }
+
+  function pollPair() {
+    api('api/app/status', {}).then(function (data) {
+      if (state.right.backend !== 'app' || state.right.mode !== 'app-pair') {
+        stopPairPoll();
+        return;
+      }
+      if (data.paired) {
+        stopPairPoll();
+        enterAppBrowser(data.name);
+        return;
+      }
+      if (state.pairWaiting) {
+        state.pairs = data.pairs || [];
+        renderPairs();
+        if (!data.connecting) {
+          state.pairWaiting = false;
+          stopPairPoll();
+          if (state.pairs.length && data.auto) {
+            autoConnectSaved();
+          } else {
+            requestPairCode();
+          }
+        }
+      }
+    }).catch(function () {});
+  }
+
+  function enterAppBrowser(name) {
+    var r = state.right;
+    stopPairPoll();
+    state.pairWaiting = false;
+    r.backend = 'app';
+    r.connected = true;
+    r.mode = 'browser';
+    r.stack = [{ path: '@root', name: name || 'Телефон' }];
+    r.entries = [];
+    r.sel.clear();
+    r.lastIndex = -1;
+    r.navigating = true;
+    renderRight();
+    updateLeftButtons();
+    loadRight();
+  }
+
+  function appReconnect() {
+    var r = state.right;
+    stopPairPoll();
+    api('api/app/disconnect', {}).catch(function () {}).then(function () {
+      r.connected = false;
+      r.stack = [];
+      r.entries = [];
+      r.sel.clear();
+      r.lastIndex = -1;
+      r.mode = 'app-pair';
+      renderRight();
+      updateLeftButtons();
+      startAppFlow();
+    });
+  }
+
+  function actRight(action) {
+    var r = state.right;
+    if (!r.connected || !r.stack.length) return;
+    var top = r.stack[r.stack.length - 1];
+    var sel = selectedEntries('right');
+    var run = function () {
+      if (action === 'mkdir') {
+        var name = prompt('Имя новой папки на телефоне:');
+        if (name === null) return Promise.resolve();
+        return api('api/phone/mkdir', { backend: r.backend, path: top.path, name: name }).then(function () {
+          setStatus('Папка создана');
+          return loadRight();
+        });
+      }
+      if (action === 'rename') {
+        if (sel.length !== 1) return Promise.resolve();
+        var newName = prompt('Новое имя на телефоне:', sel[0].name);
+        if (newName === null) return Promise.resolve();
+        return api('api/phone/rename', { backend: r.backend, path: sel[0].path, new_name: newName }).then(function () {
+          return loadRight();
+        });
+      }
+      if (action === 'delete') {
+        if (!sel.length) return Promise.resolve();
+        var note = r.backend === 'mtp' ? 'Windows может запросить подтверждение.' : 'Файлы удаляются без корзины.';
+        if (!confirm('Удалить на телефоне (' + sel.length + ')?\n' + note)) return Promise.resolve();
+        return api('api/phone/delete', {
+          backend: r.backend, path: top.path,
+          names: sel.map(function (e) { return e.name; })
+        }).then(function () {
+          setStatus('Удалено: ' + sel.length);
+          return loadRight();
+        });
+      }
+      return Promise.resolve();
+    };
+    run().catch(function (e) {
+      setStatus(e.message, true);
+      loadRight();
+    });
+  }
+
+  // ------------------------------------------------------------ копирование
+
+  function askConflict(names) {
+    return new Promise(function (resolve) {
+      if (conflictResolve) {
+        var prev = conflictResolve;
+        conflictResolve = null;
+        prev(null);
+      }
+      conflictResolve = resolve;
+      var box = $('#conflict-modal');
+      var list = $('#conflict-list');
+      list.textContent = '';
+      var maxShow = 200;
+      (names || []).slice(0, maxShow).forEach(function (n) {
+        list.appendChild(el('div', 'conflict-item', String(n)));
+      });
+      if ((names || []).length > maxShow) {
+        list.appendChild(el('div', 'conflict-more', '… и ещё ' + (names.length - maxShow)));
+      }
+      var total = (names || []).length;
+      $('#conflict-count').textContent = total === 1
+        ? 'Файл с таким именем уже есть в папке назначения:'
+        : 'Файлы с такими именами уже есть в папке назначения (' + total + '):';
+      box.hidden = false;
+      var first = $('#conflict-copy');
+      if (first && first.focus) first.focus();
+    });
+  }
+
+  function answerConflict(mode) {
+    var box = $('#conflict-modal');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    var resolve = conflictResolve;
+    conflictResolve = null;
+    if (resolve) resolve(mode || null);
+  }
+
+  function conflictOpen() {
+    var box = $('#conflict-modal');
+    return !!(box && !box.hidden);
+  }
+
+  function clearCutClipboard(cb) {
+    if (cb && cb.cut && state.clipboard === cb) {
+      state.clipboard = null;
+      renderLeft();
+      renderRight();
+    }
+  }
+
+  function conflictRetry(send) {
+    function attempt(mode) {
+      return send(mode).then(function (data) {
+        if (data && data.need_conflict) {
+          return askConflict(data.conflicts || []).then(function (choice) {
+            if (!choice) {
+              setStatus('Отменено');
+              return null;
+            }
+            return attempt(choice);
+          });
+        }
+        return data;
+      });
+    }
+    return attempt('ask');
+  }
+
+  function startTransfer(op, backend, items, dest, sourceDir, cut, onStarted) {
+    if (jobRunning()) {
+      setStatus('Дождитесь окончания текущей операции', true);
+      return false;
+    }
+    var payload = { op: op, backend: backend, items: items, dest: dest, cut: !!cut };
+    if (sourceDir) payload.source_dir = sourceDir;
+    conflictRetry(function (mode) {
+      return api('api/transfer', Object.assign({}, payload, { on_conflict: mode }));
+    }).then(function (data) {
+      if (!data) return;
+      if (onStarted) onStarted();
+      if (data.job) {
+        startPolling(data.job);
+        state.jobSkipped = data.skipped || 0;
+      } else {
+        var skipText = data.skipped ? 'Пропущено: ' + data.skipped : '';
+        refreshPanes().then(function () { if (skipText) setStatus(skipText); });
+      }
+    }).catch(function (e) { setStatus(e.message, true); });
+    return true;
+  }
+
+  function localTransferFlow(payload, onStarted) {
+    conflictRetry(function (mode) {
+      return api('api/local/transfer', Object.assign({}, payload, { on_conflict: mode }));
+    }).then(function (data) {
+      if (!data) return;
+      if (onStarted) onStarted();
+      if (data.job) {
+        startPolling(data.job);
+        state.jobSkipped = data.skipped || 0;
+      } else if (data.skipped) {
+        var skipText = 'Пропущено: ' + data.skipped;
+        refreshPanes().then(function () { setStatus(skipText); });
+      }
+    }).catch(function (e) { setStatus(e.message, true); });
+  }
+
+  function phonePasteFlow(payload, onStarted) {
+    conflictRetry(function (mode) {
+      return api('api/app/paste', Object.assign({}, payload, { on_conflict: mode }));
+    }).then(function (data) {
+      if (!data) return;
+      if (onStarted) onStarted();
+      var msg = 'Вставлено элементов: ' + (data.processed || 0);
+      if (data.skipped) msg += ' · пропущено: ' + data.skipped;
+      refreshPanes().then(function () { setStatus(msg); });
+    }).catch(function (e) { setStatus(e.message, true); });
+  }
+
+  function copyLeftToPhone(paths, dest, cut, onStarted) {
+    var r = state.right;
+    if (r.mode !== 'browser' || !r.connected) {
+      setStatus('Сначала подключитесь к телефону справа', true);
+      return false;
+    }
+    if (!paths || !paths.length) return false;
+    var target = dest || r.stack[r.stack.length - 1].path;
+    return startTransfer('to_phone', r.backend, paths, target, null, !!cut, onStarted);
+  }
+
+  function copyRightToPc(entries, dest, cut, sourceDirOverride, onStarted) {
+    var r = state.right;
+    var l = state.left;
+    if (r.mode !== 'browser' || !r.connected) return false;
+    if (!entries || !entries.length) return false;
+    var target = dest || l.path;
+    if (!target || target.startsWith('@')) {
+      setStatus('Слева откройте папку на компьютере, куда копировать', true);
+      return false;
+    }
+    var sourceDir = sourceDirOverride || r.stack[r.stack.length - 1].path;
+    var items = entries.map(function (e) {
+      return { name: e.name, path: e.path, is_dir: !!e.is_dir, size: e.size || 0 };
+    });
+    return startTransfer('to_pc', r.backend, items, target, sourceDir, !!cut, onStarted);
+  }
+
+  function jobRunning() { return state.pollTimer !== null; }
+
+  function stopPolling() {
+    if (state.pollTimer !== null) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
+  function startPolling(jobId) {
+    stopPolling();
+    state.jobSkipped = 0;
+    state.job = { id: jobId, state: 'running', kind: '', total: 0, done: 0, current: '', bytes_done: 0, bytes_total: 0 };
+    renderJob();
+    updateLeftButtons();
+    updateRightButtons();
+    state.pollTimer = setInterval(function () {
+      api('api/job', { id: jobId })
+        .then(function (data) {
+          var job = data.job;
+          if (!job) {
+            stopPolling();
+            state.job = null;
+            renderJob();
+            setStatus('Операция потеряна', true);
+            refreshPanes();
+            return;
+          }
+          state.job = job;
+          renderJob();
+          if (job.state !== 'running') {
+            stopPolling();
+            state.job = null;
+            renderJob();
+            var finalText;
+            var finalErr = false;
+            if (job.state === 'done') {
+              finalText = (job.kind === 'to_phone' ? 'Скопировано на телефон: ' : 'Скопировано на компьютер: ') + job.done;
+              if (state.jobSkipped) finalText += ' · пропущено: ' + state.jobSkipped;
+            } else {
+              finalText = job.error || 'Ошибка копирования';
+              finalErr = true;
+            }
+            refreshPanes().then(function () { setStatus(finalText, finalErr); });
+          }
+        })
+        .catch(function () { /* временная ошибка сети — попробуем на следующем тике */ });
+    }, 300);
+  }
+
+  function refreshPanes() {
+    var p = loadLeft(state.left.path);
+    if (state.right.mode === 'browser' && state.right.connected) {
+      return Promise.all([p, loadRight()]);
+    }
+    updateLeftButtons();
+    updateRightButtons();
+    return p;
+  }
+
+  function renderJob() {
+    var box = $('#job');
+    var job = state.job;
+    updateLeftButtons();
+    updateRightButtons();
+    if (!job || job.state !== 'running') {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    var parts = [job.kind === 'to_phone' ? 'На телефон' : 'На компьютер'];
+    if (job.total > 0) parts.push(Math.min(job.done + 1, job.total) + ' из ' + job.total);
+    if (job.current) parts.push(job.current);
+    if (job.bytes_total > 0) parts.push(fmtSize(job.bytes_done) + ' / ' + fmtSize(job.bytes_total));
+    $('#job-text').textContent = parts.join(' · ');
+    var bar = $('#job-bar');
+    var fill = $('#job-fill');
+    if (job.bytes_total > 0 && job.bytes_done > 0) {
+      bar.classList.remove('indeterminate');
+      fill.style.width = Math.min(100, Math.round(job.bytes_done / job.bytes_total * 100)) + '%';
+    } else {
+      bar.classList.add('indeterminate');
+      fill.style.width = '';
+    }
+  }
+
+  // ------------------------------------------------------------ drag & drop
+
+  function onDragStart(pane, index, e) {
+    var st = paneState(pane);
+    var entry = viewEntry(st, index);
+    if (!entry || !canDrag(pane, entry)) { e.preventDefault(); return; }
+    if (!st.sel.has(entry.name)) {
+      st.sel.clear();
+      st.sel.add(entry.name);
+      st.lastIndex = index;
+      renderPane(pane);
+    }
+    state.dragData = { pane: pane, names: Array.from(st.sel) };
+    e.dataTransfer.effectAllowed = 'copy';
+    try { e.dataTransfer.setData('text/plain', state.dragData.names.join('\n')); } catch (err) {}
+  }
+
+  function setupDropTarget(pane, listEl) {
+    listEl.addEventListener('dragover', function (e) {
+      var drag = state.dragData;
+      if (!drag || drag.pane === pane) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      listEl.classList.add('drop-target');
+    });
+    listEl.addEventListener('dragleave', function (e) {
+      if (!listEl.contains(e.relatedTarget)) listEl.classList.remove('drop-target');
+    });
+    listEl.addEventListener('drop', function (e) {
+      e.preventDefault();
+      listEl.classList.remove('drop-target');
+      var drag = state.dragData;
+      state.dragData = null;
+      if (!drag || drag.pane === pane) return;
+      var destEntry = null;
+      var row = e.target && e.target.closest ? e.target.closest('.row') : null;
+      if (row) {
+        var idx = Number(row.dataset.index);
+        var targetState = paneState(pane);
+        var cand = viewEntry(targetState, idx);
+        if (cand && cand.is_dir) destEntry = cand;
+      }
+      if (drag.pane === 'left' && pane === 'right') {
+        var r = state.right;
+        if (r.mode !== 'browser' || !r.connected) {
+          setStatus('Сначала подключитесь к телефону справа', true);
+          return;
+        }
+        var dest = destEntry ? destEntry.path : r.stack[r.stack.length - 1].path;
+        var paths = drag.names.map(function (n) { var en = lookupEntry('left', n); return en ? en.path : null; }).filter(Boolean);
+        copyLeftToPhone(paths, dest);
+      } else if (drag.pane === 'right' && pane === 'left') {
+        var entries = drag.names.map(function (n) { return lookupEntry('right', n); }).filter(Boolean);
+        copyRightToPc(entries, destEntry ? destEntry.path : null);
+      }
+    });
+  }
+
+  function renderPane(pane) {
+    if (pane === 'left') renderLeft(); else renderRight();
+  }
+
+  // ------------------------------------------------------------ буфер, меню, свойства
+
+  function copySelectionToClipboard(pane, cut) {
+    var st = paneState(pane);
+    var sel = selectedEntries(pane);
+    if (!sel.length) return;
+    var l = state.left;
+    var r = state.right;
+    if (pane === 'left' && (!l.writable || l.path.startsWith('@'))) return;
+    if (pane === 'right' && (r.mode !== 'browser' || !r.connected)) return;
+    var sourceDir = pane === 'right' ? r.stack[r.stack.length - 1].path : '';
+    state.clipboard = {
+      pane: pane,
+      cut: !!cut,
+      backend: pane === 'right' ? r.backend : 'local',
+      sourceDir: sourceDir,
+      items: sel.map(function (e) { return { name: e.name, path: e.path, is_dir: !!e.is_dir, size: e.size || 0 }; })
+    };
+    setStatus((cut ? 'Вырезано: ' : 'Скопировано: ') + sel.length + '. Вставьте в нужную папку: Ctrl+V или правый клик');
+    renderLeft();
+    renderRight();
+  }
+
+  function canPaste(pane) {
+    var cb = state.clipboard;
+    if (!cb || !cb.items.length) return false;
+    var l = state.left;
+    var r = state.right;
+    if (pane === 'left') {
+      if (!l.writable || l.path.startsWith('@')) return false;
+      return cb.pane === 'left' || cb.pane === 'right';
+    }
+    if (r.mode !== 'browser' || !r.connected) return false;
+    if (cb.pane === 'left') return true;
+    return r.backend === 'app' && cb.backend === 'app';
+  }
+
+  function pasteInto(pane) {
+    var cb = state.clipboard;
+    if (!cb || !canPaste(pane)) {
+      setStatus('Сюда вставить нельзя: выберите папку на компьютере или откройте папку на телефоне', true);
+      return;
+    }
+    var l = state.left;
+    var r = state.right;
+    if (pane === 'left') {
+      if (cb.pane === 'left') {
+        if (jobRunning()) { setStatus('Дождитесь окончания текущей операции', true); return; }
+        localTransferFlow({
+          op: cb.cut ? 'move' : 'copy',
+          items: cb.items.map(function (i) { return i.path; }),
+          dest: l.path
+        }, function () { clearCutClipboard(cb); });
+      } else {
+        if (!copyRightToPc(cb.items, null, cb.cut, cb.sourceDir, function () { clearCutClipboard(cb); })) return;
+      }
+    } else {
+      if (cb.pane === 'left') {
+        if (!copyLeftToPhone(cb.items.map(function (i) { return i.path; }), null, cb.cut, function () { clearCutClipboard(cb); })) return;
+      } else {
+        if (r.backend !== 'app' || cb.backend !== 'app') {
+          setStatus('Копирование и перемещение внутри телефона доступны на вкладке «Приложение» (FTP и MTP не поддерживают)', true);
+          return;
+        }
+        if (jobRunning()) { setStatus('Дождитесь окончания текущей операции', true); return; }
+        setStatus('Вставляю на телефоне…');
+        phonePasteFlow({
+          op: cb.cut ? 'move' : 'copy',
+          items: cb.items.map(function (i) { return i.path; }),
+          dest: r.stack[r.stack.length - 1].path
+        }, function () { clearCutClipboard(cb); });
+      }
+    }
+  }
+
+  function copyPaths(entries) {
+    var text = entries.map(function (e) { return e.path; }).join('\r\n');
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        setStatus('Путь скопирован' + (entries.length > 1 ? ' (' + entries.length + ')' : ''));
+      }, function () { setStatus('Не удалось скопировать путь', true); });
+    } else {
+      setStatus('Буфер обмена недоступен', true);
+    }
+  }
+
+  function fmtFullDate(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts * 1000);
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function showProps(pane, sel) {
+    var st = paneState(pane);
+    var body = $('#props-body');
+    body.textContent = '';
+    var title = 'Свойства';
+    var rows = [];
+    if (sel.length === 1) {
+      var e = sel[0];
+      title = 'Свойства: ' + e.name;
+      var dir = '';
+      if (e.path && !String(e.path).startsWith('@')) {
+        var idx = Math.max(e.path.lastIndexOf('\\'), e.path.lastIndexOf('/'));
+        dir = idx > 0 ? e.path.slice(0, idx) : '';
+      }
+      var ext = '';
+      if (!e.is_dir) {
+        var dot = e.name.lastIndexOf('.');
+        if (dot > 0) ext = e.name.slice(dot);
+      }
+      rows.push(['Имя', e.name]);
+      if (dir) rows.push(['Папка', dir]);
+      rows.push(['Тип', e.is_dir ? 'Папка' : ('Файл' + (ext ? ' (' + ext + ')' : ''))]);
+      if (!e.is_dir) rows.push(['Размер', fmtSize(e.size || 0) + ' (' + (e.size || 0).toLocaleString('ru-RU') + ' байт)']);
+      rows.push(['Изменён', fmtFullDate(e.mtime)]);
+      if (e.path && !String(e.path).startsWith('@')) rows.push(['Полный путь', e.path]);
+    } else {
+      var files = sel.filter(function (x) { return !x.is_dir; });
+      var dirs = sel.filter(function (x) { return x.is_dir; });
+      var total = files.reduce(function (s, x) { return s + (x.size || 0); }, 0);
+      title = 'Выбрано: ' + sel.length;
+      rows.push(['Элементов', sel.length + ' (папок: ' + dirs.length + ', файлов: ' + files.length + ')']);
+      rows.push(['Размер файлов', fmtSize(total) + ' (' + total.toLocaleString('ru-RU') + ' байт)']);
+      rows.push(['Папка', st.path && !String(st.path).startsWith('@') ? st.path : '—']);
+    }
+    $('#props-title').textContent = title;
+    rows.forEach(function (r) {
+      body.appendChild(el('div', 'k', r[0]));
+      body.appendChild(el('div', 'v', String(r[1])));
+    });
+    $('#props-modal').hidden = false;
+  }
+
+  function closeProps() {
+    var modal = $('#props-modal');
+    if (modal) modal.hidden = true;
+  }
+
+  function closeCtx() {
+    var menu = $('#ctx-menu');
+    if (menu) menu.hidden = true;
+  }
+
+  function showCtx(x, y, items) {
+    var menu = $('#ctx-menu');
+    menu.textContent = '';
+    items.forEach(function (it) {
+      if (it === '-') { menu.appendChild(el('div', 'ctx-sep')); return; }
+      var b = el('button', 'ctx-item' + (it.danger ? ' danger' : '') + (it.bold ? ' bold' : ''), it.label);
+      b.disabled = !!it.disabled;
+      b.addEventListener('click', function () { closeCtx(); it.action(); });
+      menu.appendChild(b);
+    });
+    menu.hidden = false;
+    var w = menu.offsetWidth;
+    var h = menu.offsetHeight;
+    menu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 8)) + 'px';
+    menu.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 8)) + 'px';
+  }
+
+  function openPaneMenu(pane, index, x, y) {
+    var st = paneState(pane);
+    var l = state.left;
+    var r = state.right;
+    var items = [];
+    if (pane === 'right' && (r.mode !== 'browser' || !r.connected)) {
+      closeCtx();
+      return;
+    }
+    var canvasOnly = pane === 'left' && (!l.writable || l.path.startsWith('@'));
+    if (index >= 0 && canvasOnly) {
+      index = -1;
+    }
+    if (index >= 0) {
+      var view = st.view || st.entries;
+      var entry = view[index];
+      if (!entry) return;
+      if (!st.sel.has(entry.name)) {
+        st.sel.clear();
+        st.sel.add(entry.name);
+        st.lastIndex = index;
+        renderPane(pane);
+      }
+      var sel = selectedEntries(pane);
+      var realSel = sel.filter(function (e) { return e.path && !String(e.path).startsWith('@'); });
+      if (pane === 'left') {
+        items.push({ label: 'Открыть', action: function () { onRowOpen('left', index); } });
+        if (realSel.length) {
+          items.push({ label: 'Показать в Проводнике', action: function () {
+            api('api/local/reveal', { path: realSel[0].path }).catch(function (e) { setStatus(e.message, true); });
+          } });
+        }
+        items.push('-');
+        items.push({ label: 'На телефон →', disabled: !l.writable || !sel.length || !(r.mode === 'browser' && r.connected) || jobRunning(), action: function () {
+          copyLeftToPhone(sel.map(function (e) { return e.path; }));
+        } });
+        items.push('-');
+        items.push({ label: 'Копировать      Ctrl+C', disabled: !l.writable || !sel.length, action: function () { copySelectionToClipboard('left', false); } });
+        items.push({ label: 'Вырезать      Ctrl+X', disabled: !l.writable || !sel.length, action: function () { copySelectionToClipboard('left', true); } });
+        items.push({ label: 'Вставить      Ctrl+V', disabled: !canPaste('left'), action: function () { pasteInto('left'); } });
+        items.push('-');
+        items.push({ label: 'Копировать путь', disabled: !realSel.length, action: function () { copyPaths(realSel); } });
+        items.push({ label: 'Переименовать      F2', disabled: !l.writable || sel.length !== 1, action: function () { actLeft('rename'); } });
+        items.push({ label: 'Удалить      Del', danger: true, disabled: !l.writable || !sel.length, action: function () { actLeft('delete'); } });
+        items.push({ label: 'Свойства', action: function () { showProps('left', selectedEntries('left')); } });
+      } else {
+        if (sel.length === 1) {
+          items.push({ label: entry.is_dir ? 'Открыть' : 'Скачать на компьютер', action: function () { onRowOpen('right', index); } });
+        }
+        items.push({ label: '← На компьютер', disabled: !l.writable || !sel.length || jobRunning(), action: function () { copyRightToPc(sel); } });
+        items.push('-');
+        items.push({ label: 'Копировать      Ctrl+C', action: function () { copySelectionToClipboard('right', false); } });
+        items.push({ label: 'Вырезать      Ctrl+X', action: function () { copySelectionToClipboard('right', true); } });
+        items.push({ label: 'Вставить      Ctrl+V', disabled: !canPaste('right'), action: function () { pasteInto('right'); } });
+        items.push('-');
+        items.push({ label: 'Копировать путь', action: function () { copyPaths(sel); } });
+        items.push({ label: 'Переименовать      F2', disabled: r.backend === 'mtp' || sel.length !== 1, action: function () { actRight('rename'); } });
+        items.push({ label: 'Удалить      Del', danger: true, disabled: !sel.length, action: function () { actRight('delete'); } });
+        items.push({ label: 'Свойства', action: function () { showProps('right', sel); } });
+      }
+    } else if (pane === 'left') {
+      items.push({ label: 'Вставить      Ctrl+V', disabled: !canPaste('left'), action: function () { pasteInto('left'); } });
+      items.push({ label: 'Создать папку', disabled: !l.writable || l.path.startsWith('@'), action: function () { actLeft('mkdir'); } });
+      items.push('-');
+      items.push({ label: 'Обновить      F5', action: function () { loadLeft(l.path); } });
+      items.push({ label: 'Выделить всё      Ctrl+A', disabled: !st.entries.length, action: function () { selectAll('left'); } });
+    } else {
+      items.push({ label: 'Вставить      Ctrl+V', disabled: !canPaste('right'), action: function () { pasteInto('right'); } });
+      items.push({ label: 'Создать папку', disabled: !(r.backend === 'app' || r.backend === 'ftp') || jobRunning(), action: function () { actRight('mkdir'); } });
+      items.push('-');
+      items.push({ label: 'Обновить      F5', action: function () { loadRight(); } });
+      items.push({ label: 'Выделить всё      Ctrl+A', disabled: !st.entries.length, action: function () { selectAll('right'); } });
+    }
+    showCtx(x, y, items);
+  }
+
+  function onKeyDown(e) {
+    var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var modal = $('#props-modal');
+    var menu = $('#ctx-menu');
+    if (e.key === 'Escape') {
+      if (menu && !menu.hidden) { closeCtx(); return; }
+      if (conflictOpen()) { answerConflict(null); return; }
+      if (modal && !modal.hidden) { closeProps(); return; }
+      return;
+    }
+    if (conflictOpen()) return;
+    if (menu && !menu.hidden) closeCtx();
+    var pane = state.activePane === 'right' ? 'right' : 'left';
+    var st = paneState(pane);
+    var l = state.left;
+    var r = state.right;
+    var k = e.key;
+    var ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (k === 'c' || k === 'C' || k === 'x' || k === 'X')) {
+      var pageSel = window.getSelection ? String(window.getSelection()) : '';
+      if (pageSel) return;
+      if (pane === 'left' && (!l.writable || l.path.startsWith('@'))) return;
+      if (pane === 'right' && (r.mode !== 'browser' || !r.connected)) return;
+      if (!selectedEntries(pane).length) return;
+      e.preventDefault();
+      copySelectionToClipboard(pane, k === 'x' || k === 'X');
+      return;
+    }
+    if (ctrl && (k === 'v' || k === 'V')) {
+      e.preventDefault();
+      pasteInto(pane);
+      return;
+    }
+    if (ctrl && (k === 'a' || k === 'A')) {
+      e.preventDefault();
+      selectAll(pane);
+      return;
+    }
+    if (k === 'F2') {
+      e.preventDefault();
+      if (pane === 'left') actLeft('rename');
+      else if (r.backend !== 'mtp') actRight('rename');
+      return;
+    }
+    if (k === 'Delete') {
+      e.preventDefault();
+      if (pane === 'left') actLeft('delete');
+      else actRight('delete');
+      return;
+    }
+    if (k === 'F5' || (ctrl && (k === 'r' || k === 'R'))) {
+      e.preventDefault();
+      if (pane === 'left') loadLeft(l.path);
+      else if (r.mode === 'browser' && r.connected) loadRight();
+      return;
+    }
+    if (k === 'Backspace') {
+      e.preventDefault();
+      if (pane === 'left') {
+        if (l.parent) loadLeft(l.parent);
+      } else if (r.mode === 'browser' && r.stack.length > 1) {
+        r.stack.pop();
+        if (!r.stack.length || r.stack[r.stack.length - 1].path === '@mtp') showMtpChooser();
+        else loadRight();
+      }
+      return;
+    }
+    if (k === 'Enter') {
+      var sel = selectedEntries(pane);
+      if (sel.length === 1) {
+        e.preventDefault();
+        var view = st.view || st.entries;
+        var idx = -1;
+        for (var i = 0; i < view.length; i++) {
+          if (view[i].name === sel[0].name) { idx = i; break; }
+        }
+        if (idx >= 0) onRowOpen(pane, idx);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ события
+
+  function bind() {
+    $('#tab-app').addEventListener('click', function () { switchBackend('app'); });
+    $('#tab-ftp').addEventListener('click', function () { switchBackend('ftp'); });
+    $('#tab-mtp').addEventListener('click', function () { switchBackend('mtp'); });
+    $('#ftp-connect').addEventListener('click', ftpConnect);
+    $('#ftp-pass').addEventListener('keydown', function (e) { if (e.key === 'Enter') ftpConnect(); });
+    $('#ftp-host').addEventListener('keydown', function (e) { if (e.key === 'Enter') ftpConnect(); });
+    $('#mtp-find').addEventListener('click', mtpFind);
+    $('#pair-refresh').addEventListener('click', requestPairCode);
+    $('#pair-alt').addEventListener('change', function () {
+      state.pairIndex = Number($('#pair-alt').value) || 0;
+      drawPairQr();
+    });
+    $('#right-app-reconnect').addEventListener('click', appReconnect);
+
+    $('#left-up').addEventListener('click', function () {
+      if (state.left.parent) loadLeft(state.left.parent);
+    });
+    document.querySelectorAll('[data-left]').forEach(function (btn) {
+      btn.addEventListener('click', function () { actLeft(btn.getAttribute('data-left')); });
+    });
+    $('#left-to-phone').addEventListener('click', function () {
+      var sel = selectedEntries('left');
+      copyLeftToPhone(sel.map(function (e) { return e.path; }));
+    });
+
+    $('#right-up').addEventListener('click', function () {
+      var r = state.right;
+      if (r.stack.length > 1) r.stack.pop();
+      if (!r.stack.length || r.stack[r.stack.length - 1].path === '@mtp') {
+        showMtpChooser();
+      } else {
+        loadRight();
+      }
+    });
+    $('#right-mkdir').addEventListener('click', function () { actRight('mkdir'); });
+    $('#right-rename').addEventListener('click', function () { actRight('rename'); });
+    $('#right-delete').addEventListener('click', function () { actRight('delete'); });
+    $('#right-to-pc').addEventListener('click', function () {
+      copyRightToPc(selectedEntries('right'));
+    });
+
+    $('#btn-refresh-all').addEventListener('click', function () {
+      if (state.right.mode === 'mtp-chooser') mtpFind();
+      else if (state.right.mode === 'browser') loadRight();
+      if (state.left.path) loadLeft(state.left.path);
+    });
+
+    setupDropTarget('left', $('#left-list'));
+    setupDropTarget('right', $('#right-list'));
+
+    function paneContext(pane, e) {
+      e.preventDefault();
+      var row = e.target && e.target.closest ? e.target.closest('.row') : null;
+      openPaneMenu(pane, row ? Number(row.dataset.index) : -1, e.clientX, e.clientY);
+    }
+    $('#left-list').addEventListener('contextmenu', function (e) { paneContext('left', e); });
+    $('#right-list').addEventListener('contextmenu', function (e) { paneContext('right', e); });
+    $('#left-list').addEventListener('scroll', closeCtx);
+    $('#right-list').addEventListener('scroll', closeCtx);
+
+    $('#pane-left').addEventListener('mousedown', function () { state.activePane = 'left'; });
+    $('#pane-right').addEventListener('mousedown', function () { state.activePane = 'right'; });
+
+    $('#props-close').addEventListener('click', closeProps);
+    $('#props-modal').addEventListener('mousedown', function (e) {
+      if (e.target === $('#props-modal')) closeProps();
+    });
+    $('#conflict-replace').addEventListener('click', function () { answerConflict('replace'); });
+    $('#conflict-copy').addEventListener('click', function () { answerConflict('copy'); });
+    $('#conflict-skip').addEventListener('click', function () { answerConflict('skip'); });
+    $('#conflict-cancel').addEventListener('click', function () { answerConflict(null); });
+    document.addEventListener('mousedown', function (e) {
+      var menu = $('#ctx-menu');
+      if (menu && !menu.hidden && !menu.contains(e.target)) closeCtx();
+    });
+    window.addEventListener('blur', closeCtx);
+    window.addEventListener('resize', closeCtx);
+    document.addEventListener('keydown', onKeyDown);
+  }
+
+  function restoreFtpFields() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('faylik-explorer-ftp') || 'null');
+      if (!saved) return;
+      if (saved.host) $('#ftp-host').value = saved.host;
+      if (saved.port) $('#ftp-port').value = saved.port;
+      if (saved.user) $('#ftp-user').value = saved.user;
+    } catch (e) {}
+  }
+
+  bind();
+  restoreFtpFields();
+  renderRight();
+  renderLeft();
+  loadLeft('@home');
+  startAppFlow();
+})();
+</script>
+</body>
+</html>

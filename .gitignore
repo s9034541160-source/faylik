@@ -1,0 +1,20 @@
+# Секреты и личные данные
+p2pc-pairs.json
+faylik-pairs.json
+*.keystore
+*.jks
+*.idsig
+android/keystore.properties
+
+# Сборка Android
+android/build/
+__pycache__/
+*.pyc
+
+# Готовый APK (публикуется в GitHub Releases)
+*.apk
+/dist/
+
+# Рабочие папки и артефакты
+Sync/
+.multitool/
