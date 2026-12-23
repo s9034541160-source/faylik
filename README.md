@@ -123,10 +123,12 @@ the shown address in a browser on the other device — or connect to it on the *
   appear in the right pane like phone storage. Copy and move both ways with progress and the
   conflict dialog, paste inside the other PC, rename, delete, properties and folder size
   measurement work.
-- **Saved computers:** after a successful connection the address and name of the other PC are
-  remembered (in `faylik-pairs.json`, key `net_pcs`). The Other PC tab then shows a **Saved
-  computers** list: click to fill the address, × to remove. The access token is not saved — each
-  connection needs the current 6‑digit code from the other PC.
+- **Saved computers:** after a successful connection the address, name and access token of the
+  other PC are remembered (in `faylik-pairs.json`, key `net_pcs`). The sharing PC also keeps a
+  permanent access token in `faylik-pairs.json` (`share_token`) across stop and explorer restart,
+  so a PC that connected once comes back without a code: just click it in the **Saved computers**
+  list (sharing must be enabled on that PC). The 6‑digit code is still needed for the first
+  connection of a new device; × removes an entry.
 - Available in both explorers — `explorer.py` and `explorer.ps1`; the web page is the same one the
   phone app serves.
 - **Scenarios:** laptop ↔ laptop, laptop ↔ desktop, phone browser ↔ laptop/desktop, desktop ↔ phone
@@ -199,16 +201,19 @@ Everything works directly over Wi‑Fi — nothing is installed on the PC.
   `/api/app/hello` (permanent phone token required), and the `/w` page plus the computer‑sharing
   API — only while **Поделиться** is enabled and only with the code and token — are exposed.
 - Sharing this computer is off by default and works only until stopped: after 5 wrong codes input
-  is blocked for a minute; stopping resets the code and token and `/w` returns 404. While sharing
-  is on, other devices can see all drives and the home folder of this computer — enable it only
-  on trusted networks.
-- A connection to another PC (**Другой ПК**) keeps only its address and token in memory until
-  disconnected or the explorer restarts.
+  is blocked for a minute; when stopped `/w` and the API return 404/403, and the code for new
+  devices will be new next time. The permanent access token is kept in `faylik-pairs.json`
+  (`share_token`) so saved computers reconnect without a code. While sharing is on, other devices
+  can see all drives and the home folder of this computer — enable it only on trusted networks.
+- A connection to another PC (**Другой ПК**) stores its address, name and token in
+  `faylik-pairs.json` (`net_pcs`) and reconnects without a code while sharing is enabled there;
+  × removes the entry.
 - The phone app runs an HTTP server protected by a permanent random token; QR pairing passes the
   PC address and a one‑time code, the app sends its address and token to the PC.
 - Web mode serves `web.html` without data and exchanges the 6‑digit code for the token.
-- `faylik-pairs.json` stores paired phone tokens — do not share it (remove a pair with
-  **Forget** in the explorer). It is excluded from git.
+- `faylik-pairs.json` stores paired phone tokens, other PCs and this computer's share token — do
+  not share it (remove a pair with **Forget** in the explorer, a PC with × in the saved list; to
+  rotate the share token delete the `share_token` key). It is excluded from git.
 
 ## Requirements
 
@@ -262,8 +267,8 @@ Tests create temporary folders in the system temp directory and never touch work
 ```bat
 python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 84 checks
 python tests\app_backend_test.py      :: Python explorer + app, 122 checks
-python tests\explorer_test.py         :: Python explorer + FTP, 127 checks
-python tests\ps_backend_test.py       :: PowerShell explorer, 140 checks
+python tests\explorer_test.py         :: Python explorer + FTP, 135 checks
+python tests\ps_backend_test.py       :: PowerShell explorer, 148 checks
 python tests\test_faylik.py           :: quick share faylik.py, 40 checks
 python tests\check_explorer_js.py     :: JS syntax in explorer.html and web.html (needs Node.js)
 python tests\dex_check.py faylik.apk  :: classes in classes.dex (if the APK is built)

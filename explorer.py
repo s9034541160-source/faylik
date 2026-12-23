@@ -2232,6 +2232,17 @@ def share_public_urls(server):
     return urls
 
 
+def _load_share_token():
+    tok = _pairs_doc().get("share_token")
+    return str(tok) if isinstance(tok, str) and tok else ""
+
+
+def _save_share_token(token):
+    doc = _pairs_doc()
+    doc["share_token"] = token
+    _save_pairs_doc(doc)
+
+
 def share_status(server):
     with SHARE_LOCK:
         enabled = bool(SHARE_STATE["enabled"])
@@ -2247,12 +2258,17 @@ def share_status(server):
 
 
 def share_start(server):
+    new_token = ""
     with SHARE_LOCK:
         if not SHARE_STATE["enabled"]:
             SHARE_STATE["enabled"] = True
             SHARE_STATE["code"] = f"{secrets.randbelow(1000000):06d}"
-            SHARE_STATE["token"] = secrets.token_urlsafe(18)
+            if not SHARE_STATE["token"]:
+                SHARE_STATE["token"] = secrets.token_urlsafe(18)
+                new_token = SHARE_STATE["token"]
             SHARE_STATE["fails"] = {}
+    if new_token:
+        _save_share_token(new_token)
     return share_status(server)
 
 
@@ -2260,7 +2276,6 @@ def share_stop(server):
     with SHARE_LOCK:
         SHARE_STATE["enabled"] = False
         SHARE_STATE["code"] = ""
-        SHARE_STATE["token"] = ""
         SHARE_STATE["fails"] = {}
     return share_status(server)
 
@@ -2618,6 +2633,7 @@ def _load_net_saved():
             "url": str(p.get("url")),
             "name": str(p.get("name") or "")[:60],
             "last": last,
+            "token": str(p.get("token") or ""),
         })
     saved.sort(key=lambda x: x.get("last", 0), reverse=True)
     return saved[:NET_SAVED_MAX]
@@ -2631,16 +2647,22 @@ def _save_net_saved(saved):
 
 def net_saved_public():
     with NET_LOCK:
-        return [{"url": p["url"], "name": p.get("name") or "", "last": p.get("last", 0)}
+        cur = NET_STATE["pc"]
+        cur_url = cur.get("url") if cur else ""
+        return [{"url": p["url"], "name": p.get("name") or "", "last": p.get("last", 0),
+                 "has_token": bool(p.get("token")), "current": bool(cur_url and p["url"] == cur_url)}
                 for p in NET_STATE["saved"]]
 
 
-def _net_remember(base, name):
+def _net_remember(base, name, token=None):
     with NET_LOCK:
+        prev = next((p for p in NET_STATE["saved"] if p.get("url") == base), None)
+        if token is None:
+            token = (prev.get("token") or "") if prev else ""
         saved = [p for p in NET_STATE["saved"] if p.get("url") != base]
-        saved.insert(0, {"url": base, "name": name, "last": time.time()})
+        saved.insert(0, {"url": base, "name": name, "last": time.time(), "token": token})
         NET_STATE["saved"] = saved[:NET_SAVED_MAX]
-        snapshot = list(NET_STATE["saved"])
+        snapshot = [dict(p) for p in NET_STATE["saved"]]
     _save_net_saved(snapshot)
 
 
@@ -2750,7 +2772,55 @@ def net_connect(raw_url, raw_code):
         NET_STATE["pc"] = pc
     if old:
         _app_drop_conn(old)
-    _net_remember(base, name)
+    _net_remember(base, name, token)
+    return {"ok": True, "name": name, "host": host, "port": port, "url": base,
+            "saved": net_saved_public()}
+
+
+def net_connect_saved(raw_url):
+    base, host, port = _net_url(raw_url)
+    with NET_LOCK:
+        entry = next((p for p in NET_STATE["saved"] if p.get("url") == base), None)
+        entry = dict(entry) if entry else None
+    if not entry:
+        raise UserError("Компьютер не найден в сохранённых. Введите адрес и код доступа.")
+    token = str(entry.get("token") or "")
+    if not token:
+        raise UserError("Для этого компьютера доступ ещё не сохранялся. Введите 6‑значный код с экрана другого ПК.")
+    parts = urllib.parse.urlsplit(base)
+    cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    conn = None
+    try:
+        conn = cls(parts.hostname, parts.port, timeout=10)
+        conn.request("GET", "/api/info", headers={"X-Token": token})
+        resp = conn.getresponse()
+        status = resp.status
+        body = resp.read()
+    except (OSError, http.client.HTTPException) as exc:
+        raise UserError(f"Не удалось подключиться к {host}:{port}: {_app_error_text(exc)}")
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    try:
+        obj = json.loads(body.decode("utf-8"))
+    except Exception:
+        raise UserError("Другой компьютер вернул непонятный ответ")
+    if status != 200 or not obj.get("ok"):
+        why = str(obj.get("error") or f"Ошибка подключения ({status})")
+        if status == 403:
+            raise UserError(f"Сохранённый доступ не сработал: {why}. Включите «Поделиться» на том ПК или введите новый код.")
+        raise UserError(why)
+    name = str(obj.get("name") or entry.get("name") or host)
+    pc = {"url": base, "token": token, "name": name, "kind": "net"}
+    with NET_LOCK:
+        old = NET_STATE["pc"]
+        NET_STATE["pc"] = pc
+    if old:
+        _app_drop_conn(old)
+    _net_remember(base, name, token)
     return {"ok": True, "name": name, "host": host, "port": port, "url": base,
             "saved": net_saved_public()}
 
@@ -3613,6 +3683,8 @@ class Handler(BaseHTTPRequestHandler):
             return net_status()
         if path == "/api/net/connect":
             return net_connect(str(data.get("url") or ""), str(data.get("code") or ""))
+        if path == "/api/net/connect_saved":
+            return net_connect_saved(str(data.get("url") or ""))
         if path == "/api/net/disconnect":
             return net_disconnect()
         if path == "/api/net/saved":
@@ -3660,6 +3732,8 @@ def main(argv=None):
         APP_STATE["pairs"] = _load_pairs()
     with NET_LOCK:
         NET_STATE["saved"] = _load_net_saved()
+    with SHARE_LOCK:
+        SHARE_STATE["token"] = _load_share_token() or SHARE_STATE["token"]
     token = secrets.token_urlsafe(18)
     server = None
     for candidate in range(args.port, args.port + 20):

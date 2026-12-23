@@ -651,6 +651,17 @@ try:
     check("PS share delete", obj.get("ok") is True and not (ps_share_dir / "загрузка.txt").exists(), obj)
     st, obj = api("/api/share/stop", {})
     check("PS share stop", obj.get("ok") is True and obj.get("enabled") is False, obj)
+    st, obj = api("/api/share/start", {})
+    check("PS share повторный запуск: доступ включён", obj.get("ok") is True and obj.get("enabled") is True, obj)
+    st, obj = share_json("GET", "/api/info", token=SHARE_TOKEN)
+    check("PS share постоянный токен работает после повторного включения", st == 200 and obj.get("ok") is True, obj)
+    try:
+        ps_sf = json.loads(PAIRS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        ps_sf = {}
+    check("PS share токен сохранён в файл", ps_sf.get("share_token") == SHARE_TOKEN, ps_sf.get("share_token"))
+    st, obj = api("/api/share/stop", {})
+    check("PS share снова остановлен", obj.get("ok") is True and obj.get("enabled") is False, obj)
 
     # --- вкладка «Другой ПК»: первый PS‑проводник подключается ко второму
     st, obj = api("/api/share/start", {}, token=TOKEN2, port=PORT2)
@@ -665,13 +676,15 @@ try:
     ps_net_url = "http://127.0.0.1:%d" % PORT2
     ps_saved = obj.get("saved") or []
     check("PS net connect сохраняет компьютер в списке", len(ps_saved) == 1 and ps_saved[0].get("url") == ps_net_url
-          and bool(ps_saved[0].get("name")), ps_saved)
+          and bool(ps_saved[0].get("name")) and ps_saved[0].get("has_token") is True
+          and "token" not in ps_saved[0], ps_saved)
     try:
         ps_pf = json.loads(PAIRS_FILE.read_text(encoding="utf-8"))
     except Exception:
         ps_pf = {}
-    check("PS net сохранённый компьютер записан в файл", ((ps_pf.get("net_pcs") or [{}])[0] or {}).get("url") == ps_net_url,
-          ps_pf.get("net_pcs"))
+    ps_net_file = ((ps_pf.get("net_pcs") or [{}])[0] or {})
+    check("PS net сохранённый компьютер записан в файл с токеном",
+          ps_net_file.get("url") == ps_net_url and bool(ps_net_file.get("token")), ps_pf.get("net_pcs"))
     st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
     net_roots = [e["name"] for e in obj.get("entries", [])]
     check("PS net list @root", obj.get("ok") is True and "Домашняя папка" in net_roots and len(net_roots) >= 2, net_roots)
@@ -716,8 +729,17 @@ try:
           obj.get("connected") is False and len(ps_saved) == 1 and ps_saved[0].get("url") == ps_net_url, obj)
     st, obj = api("/api/net/saved", {})
     check("PS net saved endpoint", obj.get("ok") is True and len(obj.get("saved") or []) == 1, obj)
+    st, obj = api("/api/net/connect_saved", {"url": ps_net_url})
+    check("PS net connect_saved без кода подключается по сохранённому токену",
+          obj.get("ok") is True and obj.get("port") == PORT2 and bool(obj.get("name")), obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    check("PS net connect_saved: список дисков работает", obj.get("ok") is True and len(obj.get("entries", [])) >= 2, obj)
+    st, obj = api("/api/net/disconnect", {})
+    check("PS net disconnect после connect_saved", obj.get("ok") is True, obj)
     st, obj = api("/api/net/forget", {"url": "127.0.0.1:%d" % PORT2})
     check("PS net forget удаляет сохранённый", obj.get("ok") is True and obj.get("saved") == [], obj)
+    st, obj = api("/api/net/connect_saved", {"url": ps_net_url})
+    check("PS net connect_saved неизвестный компьютер -> ошибка", obj.get("ok") is False, obj)
     st, obj = api("/api/net/status", {})
     check("PS net forget сохраняется в состоянии", obj.get("saved") == [], obj)
     st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})

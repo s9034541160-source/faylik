@@ -294,6 +294,9 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
   font: inherit;
 }
 .net-saved-pick:hover { color: var(--accent); }
+.net-saved-name { display: block; overflow-wrap: anywhere; }
+.net-saved-note { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.net-saved-row.current { border-color: var(--accent); }
 .net-saved-del {
   border: 1px solid var(--line);
   background: var(--soft);
@@ -501,7 +504,7 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
       </div>
 
       <div class="connect" id="net-panel" hidden>
-        <p class="hint">На другом компьютере запустите faylik‑проводник, нажмите <b>«Поделиться»</b> и включите доступ — он покажет адрес вида <b>http://192.168.1.10:8770/w</b> и 6‑значный код. Введите их здесь; компьютеры должны быть в одной сети Wi‑Fi.</p>
+        <p class="hint">На другом компьютере запустите faylik‑проводник, нажмите <b>«Поделиться»</b> и включите доступ — он покажет адрес вида <b>http://192.168.1.10:8770/w</b> и 6‑значный код. Введите их здесь; компьютеры должны быть в одной сети Wi‑Fi. Подключённые компьютеры запоминаются — в следующий раз достаточно нажать на сохранённый ПК, код не понадобится.</p>
         <div class="net-state" id="net-state">Проверяю подключение…</div>
         <div class="form-row">
           <label>Адрес<input id="net-url" placeholder="http://192.168.1.10:8770/w" inputmode="url" autocomplete="off" spellcheck="false"></label>
@@ -1468,15 +1471,18 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
     if (!items.length) return;
     box.appendChild(el('div', 'net-saved-title', 'Сохранённые компьютеры'));
     items.forEach(function (p) {
-      var row = el('div', 'net-saved-row');
+      var row = el('div', 'net-saved-row' + (p.current ? ' current' : ''));
       var pick = el('button', 'net-saved-pick');
       pick.type = 'button';
-      pick.textContent = p.name ? (p.name + ' — ' + p.url) : p.url;
-      pick.title = 'Подставить адрес';
+      var label = el('span', 'net-saved-name', p.name ? (p.name + ' — ' + p.url) : p.url);
+      pick.appendChild(label);
+      if (p.has_token) pick.appendChild(el('span', 'net-saved-note', 'подключение без кода'));
+      pick.title = p.has_token ? 'Подключиться без кода' : 'Подставить адрес';
       pick.addEventListener('click', function () {
         $('#net-url').value = p.url;
         $('#net-error').textContent = '';
-        $('#net-code').focus();
+        if (p.has_token) netConnectSaved(p.url, pick);
+        else $('#net-code').focus();
       });
       var del = el('button', 'net-saved-del', '×');
       del.type = 'button';
@@ -1486,6 +1492,24 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
       row.appendChild(pick);
       row.appendChild(del);
       box.appendChild(row);
+    });
+  }
+
+  function netConnectSaved(url, btn) {
+    var errEl = $('#net-error');
+    errEl.textContent = '';
+    if (btn) btn.disabled = true;
+    api('api/net/connect_saved', { url: url }).then(function (data) {
+      state.netSaved = data.saved || state.netSaved;
+      renderNetSaved();
+      if (state.right.backend !== 'net') return;
+      enterNetBrowser(data.name || data.host);
+    }).catch(function (e) {
+      errEl.textContent = e.message;
+      $('#net-url').value = url;
+      $('#net-code').focus();
+    }).then(function () {
+      if (btn) btn.disabled = false;
     });
   }
 

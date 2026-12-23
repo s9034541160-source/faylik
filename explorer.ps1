@@ -188,9 +188,9 @@ function Save-Pairs {
         }
         $outNet = @()
         foreach ($p in @($script:Net.saved)) {
-            $outNet += @{ url = $p.url; name = $p.name; last = $p.last }
+            $outNet += @{ url = $p.url; name = $p.name; last = $p.last; token = [string](Get-Prop $p 'token' '') }
         }
-        $doc = @{ pairs = $out; net_pcs = $outNet }
+        $doc = @{ pairs = $out; net_pcs = $outNet; share_token = [string]$script:Share.token }
         $json = ConvertTo-Json -InputObject $doc -Depth 6
         $tmp = $PairsFile + '.tmp'
         [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -213,13 +213,25 @@ function Load-NetSaved {
                 if ($nm.Length -gt 60) { $nm = $nm.Substring(0, 60) }
                 $last = 0.0
                 try { $last = [double](Get-Prop $p 'last' 0) } catch { $last = 0.0 }
-                $list += @{ url = $url; name = $nm; last = $last }
+                $list += @{ url = $url; name = $nm; last = $last; token = [string](Get-Prop $p 'token' '') }
             }
             $list = @($list | Sort-Object { $_.last } -Descending)
             if ($list.Count -gt 10) { $list = @($list[0..9]) }
         }
     } catch { }
     return ,$list
+}
+
+function Load-ShareToken {
+    try {
+        if ([System.IO.File]::Exists($PairsFile)) {
+            $text = [System.IO.File]::ReadAllText($PairsFile, [System.Text.Encoding]::UTF8)
+            $doc = $text | ConvertFrom-Json
+            $tok = [string](Get-Prop $doc 'share_token' '')
+            if ($tok) { return $tok }
+        }
+    } catch { }
+    return ''
 }
 
 function Get-PairId([string]$Token) {
@@ -1572,6 +1584,7 @@ function Get-ShareStatus {
 }
 
 function Start-Share {
+    $newToken = $false
     if (-not $script:Share.enabled) {
         $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
         try {
@@ -1581,16 +1594,19 @@ function Start-Share {
         } finally { $rng.Dispose() }
         $script:Share.enabled = $true
         $script:Share.code = ([int]$num).ToString('000000')
-        $script:Share.token = New-RandomHex 18
+        if (-not $script:Share.token) {
+            $script:Share.token = New-RandomHex 18
+            $newToken = $true
+        }
         $script:Share.fails = @{}
     }
+    if ($newToken) { Save-Pairs }
     return Get-ShareStatus
 }
 
 function Stop-Share {
     $script:Share.enabled = $false
     $script:Share.code = ''
-    $script:Share.token = ''
     $script:Share.fails = @{}
     return Get-ShareStatus
 }
@@ -2146,19 +2162,32 @@ function Get-NetBase([string]$Raw) {
 }
 
 function Get-NetSavedPublic {
+    $curUrl = ''
+    if ($null -ne $script:Net.pc) { $curUrl = [string]$script:Net.pc.url }
     $out = @()
     foreach ($p in @($script:Net.saved)) {
-        $out += @{ url = [string]$p.url; name = [string]$p.name; last = [double]$p.last }
+        $tok = [string](Get-Prop $p 'token' '')
+        $isCur = $false
+        if ($curUrl -and ([string]$p.url -eq $curUrl)) { $isCur = $true }
+        $out += @{
+            url = [string]$p.url; name = [string]$p.name; last = [double]$p.last;
+            has_token = [bool]$tok; current = $isCur
+        }
     }
     return ,$out
 }
 
-function Store-NetSaved([string]$Url, [string]$Name) {
+function Store-NetSaved([string]$Url, [string]$Name, [string]$Token = '') {
+    if (-not $Token) {
+        foreach ($p in @($script:Net.saved)) {
+            if ([string]$p.url -eq $Url) { $Token = [string](Get-Prop $p 'token' ''); break }
+        }
+    }
     $new = @()
     foreach ($p in @($script:Net.saved)) {
         if ([string]$p.url -ne $Url) { $new += $p }
     }
-    $entry = @{ url = $Url; name = $Name; last = (Get-UnixNow) }
+    $entry = @{ url = $Url; name = $Name; last = (Get-UnixNow); token = $Token }
     $new = @($entry) + $new
     if ($new.Count -gt 10) { $new = @($new[0..9]) }
     $script:Net.saved = @($new)
@@ -2236,7 +2265,58 @@ function Connect-NetPc([string]$Url, [string]$Code) {
     $name = [string](Get-Prop $obj 'name' $info.host)
     if (-not $name) { $name = $info.host }
     $script:Net.pc = @{ url = $info.base; token = $token; name = $name; kind = 'net' }
-    Store-NetSaved $info.base $name
+    Store-NetSaved $info.base $name $token
+    return @{ ok = $true; name = $name; host = $info.host; port = $info.port; url = $info.base; saved = (Get-NetSavedPublic) }
+}
+
+function Connect-SavedNetPc([string]$RawUrl) {
+    $info = Get-NetBase $RawUrl
+    $entry = $null
+    foreach ($p in @($script:Net.saved)) {
+        if ([string]$p.url -eq $info.base) { $entry = $p; break }
+    }
+    if ($null -eq $entry) { throw 'Компьютер не найден в сохранённых. Введите адрес и код доступа.' }
+    $token = [string](Get-Prop $entry 'token' '')
+    if (-not $token) { throw 'Для этого компьютера доступ ещё не сохранялся. Введите 6‑значный код с экрана другого ПК.' }
+    $target = $info.base + '/api/info'
+    $req = [System.Net.HttpWebRequest]::Create($target)
+    $req.Method = 'GET'
+    $req.Timeout = 10000
+    $req.ReadWriteTimeout = 10000
+    $req.Proxy = $null
+    $req.Headers.Add('X-Token', $token)
+    $resp = $null
+    try {
+        $resp = [System.Net.HttpWebResponse]$req.GetResponse()
+    } catch {
+        $resp = Get-ErrorResponse $_
+    }
+    if ($null -eq $resp) { throw ('Не удалось подключиться к ' + $info.host + ':' + $info.port + ': нет ответа') }
+    $statusCode = 0
+    try { $statusCode = [int]$resp.StatusCode } catch { }
+    $text = ''
+    try {
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $text = $reader.ReadToEnd()
+        $reader.Close()
+    } finally { try { $resp.Close() } catch { } }
+    $obj = $null
+    try { $obj = $text | ConvertFrom-Json } catch { }
+    if ($null -eq $obj -or -not (Get-Prop $obj 'ok' $false)) {
+        $err = 'Ошибка подключения'
+        if ($null -ne $obj) {
+            $e = [string](Get-Prop $obj 'error' '')
+            if ($e) { $err = $e }
+        }
+        if ($statusCode -eq 403) {
+            throw ('Сохранённый доступ не сработал: ' + $err + '. Включите «Поделиться» на том ПК или введите новый код.')
+        }
+        throw $err
+    }
+    $name = [string](Get-Prop $obj 'name' (Get-Prop $entry 'name' $info.host))
+    if (-not $name) { $name = $info.host }
+    $script:Net.pc = @{ url = $info.base; token = $token; name = $name; kind = 'net' }
+    Store-NetSaved $info.base $name $token
     return @{ ok = $true; name = $name; host = $info.host; port = $info.port; url = $info.base; saved = (Get-NetSavedPublic) }
 }
 
@@ -2279,6 +2359,9 @@ function Invoke-Dispatch([string]$Path, $Data) {
         '/api/net/status' { return Get-NetStatus }
         '/api/net/connect' {
             return Connect-NetPc ([string](Get-Prop $Data 'url' '')) ([string](Get-Prop $Data 'code' ''))
+        }
+        '/api/net/connect_saved' {
+            return Connect-SavedNetPc ([string](Get-Prop $Data 'url' ''))
         }
         '/api/net/disconnect' { return Disconnect-NetPc }
         '/api/net/saved' { return @{ ok = $true; saved = (Get-NetSavedPublic) } }
@@ -2614,6 +2697,7 @@ if ($script:BaseUrls.Count -eq 0) { $script:BaseUrls = @('http://127.0.0.1:' + $
 
 $script:App.pairs = Load-Pairs
 $script:Net.saved = Load-NetSaved
+$script:Share.token = Load-ShareToken
 Invoke-Autoconnect
 
 Write-Host ''

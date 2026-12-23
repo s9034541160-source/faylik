@@ -408,6 +408,18 @@ try:
     check("share /w после остановки -> 404", st == 404, st)
     st, obj = share_json("GET", "/api/list", [("path", "@root")], token=SHARE_TOKEN)
     check("share list после остановки -> 403", st == 403, obj)
+    st, obj = api("/api/share/start", {})
+    check("share повторный запуск: доступ включён", obj.get("ok") is True and obj.get("enabled") is True, obj)
+    st, obj = share_json("GET", "/api/info", token=SHARE_TOKEN)
+    check("share постоянный токен работает после повторного включения", st == 200 and obj.get("ok") is True, obj)
+    share_file = TMP / ("pairs-explorer-test-%d.json" % os.getpid())
+    try:
+        sf = json.loads(share_file.read_text(encoding="utf-8"))
+    except Exception:
+        sf = {}
+    check("share токен сохранён в файл", sf.get("share_token") == SHARE_TOKEN, sf.get("share_token"))
+    st, obj = api("/api/share/stop", {})
+    check("share снова остановлен", obj.get("ok") is True and obj.get("enabled") is False, obj)
 
     # --- вкладка «Другой ПК»: подключение к проводнику на втором компьютере
     PORT2 = 18771
@@ -456,13 +468,16 @@ try:
     net_url = "http://127.0.0.1:%d" % PORT2
     net_saved = obj.get("saved") or []
     check("net connect сохраняет компьютер в списке", len(net_saved) == 1 and net_saved[0].get("url") == net_url
-          and bool(net_saved[0].get("name")), net_saved)
+          and bool(net_saved[0].get("name")) and net_saved[0].get("has_token") is True
+          and "token" not in net_saved[0], net_saved)
     pairs_path = TMP / ("pairs-explorer-test-%d.json" % os.getpid())
     try:
         pf = json.loads(pairs_path.read_text(encoding="utf-8"))
     except Exception:
         pf = {}
-    check("net сохранённый компьютер записан в файл", ((pf.get("net_pcs") or [{}])[0] or {}).get("url") == net_url, pf.get("net_pcs"))
+    net_entry_file = ((pf.get("net_pcs") or [{}])[0] or {})
+    check("net сохранённый компьютер записан в файл с токеном",
+          net_entry_file.get("url") == net_url and bool(net_entry_file.get("token")), pf.get("net_pcs"))
     st, obj = api("/api/net/status", {})
     check("net status после подключения", obj.get("ok") is True and obj.get("connected") is True and obj.get("port") == PORT2
           and len(obj.get("saved") or []) == 1, obj)
@@ -513,8 +528,18 @@ try:
           obj.get("connected") is False and len(saved) == 1 and saved[0].get("url") == net_url, obj)
     st, obj = api("/api/net/saved", {})
     check("net saved endpoint", obj.get("ok") is True and len(obj.get("saved") or []) == 1, obj)
+    st, obj = api("/api/net/connect_saved", {"url": net_url})
+    check("net connect_saved без кода подключается по сохранённому токену",
+          obj.get("ok") is True and obj.get("port") == PORT2 and bool(obj.get("name")), obj)
+    st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
+    check("net connect_saved: список дисков работает",
+          obj.get("ok") is True and any(e.get("name") == "Домашняя папка" for e in obj.get("entries", [])), obj)
+    st, obj = api("/api/net/disconnect", {})
+    check("net disconnect после connect_saved", obj.get("ok") is True, obj)
     st, obj = api("/api/net/forget", {"url": "127.0.0.1:%d" % PORT2})
     check("net forget удаляет сохранённый", obj.get("ok") is True and obj.get("saved") == [], obj)
+    st, obj = api("/api/net/connect_saved", {"url": net_url})
+    check("net connect_saved неизвестный компьютер -> ошибка", obj.get("ok") is False, obj)
     st, obj = api("/api/net/status", {})
     check("net forget сохраняется в состоянии", obj.get("saved") == [], obj)
     st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
