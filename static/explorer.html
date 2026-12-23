@@ -271,6 +271,38 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
 .share-code { font-size: 30px; font-weight: 700; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 .share-url { font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
 .net-state { font-weight: 600; font-size: 13px; }
+.net-saved { display: grid; gap: 8px; margin-top: 4px; }
+.net-saved-title { font-size: 12px; color: var(--muted); font-weight: 600; }
+.net-saved-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 8px 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.net-saved-pick {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.net-saved-pick:hover { color: var(--accent); }
+.net-saved-del {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.net-saved-del:hover { color: var(--err); border-color: var(--err); }
 .pair-state { font-weight: 600; font-size: 14px; }
 .pair-state.err { color: var(--err); }
 .pairs { display: grid; gap: 8px; }
@@ -479,6 +511,7 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
           <button id="net-connect" class="primary">Подключиться</button>
           <span class="error" id="net-error"></span>
         </div>
+        <div class="net-saved" id="net-saved" hidden></div>
       </div>
 
       <div class="connect" id="ftp-form">
@@ -634,7 +667,8 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
     activePane: 'left',
     clipboard: null,
     jobSkipped: 0,
-    share: { enabled: false, code: '', urls: [], index: 0 }
+    share: { enabled: false, code: '', urls: [], index: 0 },
+    netSaved: []
   };
   var conflictResolve = null;
 
@@ -1412,6 +1446,8 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
     var stateEl = $('#net-state');
     stateEl.textContent = 'Проверяю подключение…';
     api('api/net/status', {}).then(function (data) {
+      state.netSaved = data.saved || [];
+      renderNetSaved();
       if (state.right.backend !== 'net' || state.right.mode !== 'net-form') return;
       if (data.connected) {
         enterNetBrowser(data.name || data.host);
@@ -1420,6 +1456,45 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
       stateEl.textContent = 'Введите адрес и код с другого компьютера';
     }).catch(function (e) {
       stateEl.textContent = e.message;
+    });
+  }
+
+  function renderNetSaved() {
+    var box = $('#net-saved');
+    if (!box) return;
+    box.textContent = '';
+    var items = state.netSaved || [];
+    box.hidden = !items.length;
+    if (!items.length) return;
+    box.appendChild(el('div', 'net-saved-title', 'Сохранённые компьютеры'));
+    items.forEach(function (p) {
+      var row = el('div', 'net-saved-row');
+      var pick = el('button', 'net-saved-pick');
+      pick.type = 'button';
+      pick.textContent = p.name ? (p.name + ' — ' + p.url) : p.url;
+      pick.title = 'Подставить адрес';
+      pick.addEventListener('click', function () {
+        $('#net-url').value = p.url;
+        $('#net-error').textContent = '';
+        $('#net-code').focus();
+      });
+      var del = el('button', 'net-saved-del', '×');
+      del.type = 'button';
+      del.title = 'Удалить из сохранённых';
+      del.setAttribute('aria-label', 'Удалить ' + (p.name || p.url));
+      del.addEventListener('click', function () { forgetNetSaved(p.url); });
+      row.appendChild(pick);
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+
+  function forgetNetSaved(url) {
+    api('api/net/forget', { url: url }).then(function (data) {
+      state.netSaved = data.saved || [];
+      renderNetSaved();
+    }).catch(function (e) {
+      $('#net-error').textContent = e.message;
     });
   }
 
@@ -1435,6 +1510,8 @@ input:focus { outline: 2px solid var(--sel); border-color: var(--accent); }
     btn.textContent = 'Подключение…';
     api('api/net/connect', { url: url, code: code }).then(function (data) {
       try { localStorage.setItem('faylik-explorer-net', JSON.stringify({ url: url })); } catch (e) {}
+      state.netSaved = data.saved || state.netSaved;
+      renderNetSaved();
       $('#net-code').value = '';
       if (state.right.backend !== 'net') return;
       enterNetBrowser(data.name || data.host);

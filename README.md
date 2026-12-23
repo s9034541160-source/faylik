@@ -123,6 +123,10 @@ the shown address in a browser on the other device — or connect to it on the *
   appear in the right pane like phone storage. Copy and move both ways with progress and the
   conflict dialog, paste inside the other PC, rename, delete, properties and folder size
   measurement work.
+- **Saved computers:** after a successful connection the address and name of the other PC are
+  remembered (in `faylik-pairs.json`, key `net_pcs`). The Other PC tab then shows a **Saved
+  computers** list: click to fill the address, × to remove. The access token is not saved — each
+  connection needs the current 6‑digit code from the other PC.
 - Available in both explorers — `explorer.py` and `explorer.ps1`; the web page is the same one the
   phone app serves.
 - **Scenarios:** laptop ↔ laptop, laptop ↔ desktop, phone browser ↔ laptop/desktop, desktop ↔ phone
@@ -258,8 +262,8 @@ Tests create temporary folders in the system temp directory and never touch work
 ```bat
 python tests\phone_server_test.py     :: phone app server (PhoneServer.java), 84 checks
 python tests\app_backend_test.py      :: Python explorer + app, 122 checks
-python tests\explorer_test.py         :: Python explorer + FTP, 121 checks
-python tests\ps_backend_test.py       :: PowerShell explorer, 134 checks
+python tests\explorer_test.py         :: Python explorer + FTP, 127 checks
+python tests\ps_backend_test.py       :: PowerShell explorer, 140 checks
 python tests\test_faylik.py           :: quick share faylik.py, 40 checks
 python tests\check_explorer_js.py     :: JS syntax in explorer.html and web.html (needs Node.js)
 python tests\dex_check.py faylik.apk  :: classes in classes.dex (if the APK is built)
@@ -273,7 +277,7 @@ only when the file exists; otherwise they are skipped with `SKIP`.
 - `faylik.py`, `static/pc.html`, `static/phone.html` — quick share over QR code and `Sync` folder.
 - `explorer.py`, `static/explorer.html`, `mtp_bridge.ps1` — two‑pane Python explorer: computer,
   faylik app, FTP client, MTP via Windows Explorer, computer sharing and the Other PC tab; saved
-  pairs — `faylik-pairs.json` (created after the first pairing).
+  pairs and computers — `faylik-pairs.json` (created after the first pairing or connection).
 - `explorer.ps1`, `explorer-ps.bat` — the same explorer on built‑in PowerShell (no Python):
   local files, the phone via the app, computer sharing and the Other PC tab.
 - `android/` — phone app sources, `assets/web.html` (web mode), `build_apk.py`.

@@ -19,7 +19,7 @@ $script:App = @{ phone = $null; pair = $null; pairs = @() }
 $script:Auto = $true
 $script:Jobs = @{}
 $script:Share = @{ enabled = $false; code = ''; token = ''; fails = @{} }
-$script:Net = @{ pc = $null }
+$script:Net = @{ pc = $null; saved = @() }
 $WebHtmlPath = Join-Path $BaseDir 'android\app\assets\web.html'
 try {
     Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
@@ -186,13 +186,40 @@ function Save-Pairs {
         foreach ($p in @($script:App.pairs)) {
             $out += @{ token = $p.token; name = $p.name; url = $p.url; last = $p.last }
         }
-        $doc = @{ pairs = $out }
+        $outNet = @()
+        foreach ($p in @($script:Net.saved)) {
+            $outNet += @{ url = $p.url; name = $p.name; last = $p.last }
+        }
+        $doc = @{ pairs = $out; net_pcs = $outNet }
         $json = ConvertTo-Json -InputObject $doc -Depth 6
         $tmp = $PairsFile + '.tmp'
         [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
         if ([System.IO.File]::Exists($PairsFile)) { [System.IO.File]::Delete($PairsFile) }
         [System.IO.File]::Move($tmp, $PairsFile)
     } catch { }
+}
+
+function Load-NetSaved {
+    $list = @()
+    try {
+        if ([System.IO.File]::Exists($PairsFile)) {
+            $text = [System.IO.File]::ReadAllText($PairsFile, [System.Text.Encoding]::UTF8)
+            $doc = $text | ConvertFrom-Json
+            $raw = @(Get-Prop $doc 'net_pcs' @())
+            foreach ($p in $raw) {
+                $url = [string](Get-Prop $p 'url' '')
+                if (-not $url) { continue }
+                $nm = [string](Get-Prop $p 'name' '')
+                if ($nm.Length -gt 60) { $nm = $nm.Substring(0, 60) }
+                $last = 0.0
+                try { $last = [double](Get-Prop $p 'last' 0) } catch { $last = 0.0 }
+                $list += @{ url = $url; name = $nm; last = $last }
+            }
+            $list = @($list | Sort-Object { $_.last } -Descending)
+            if ($list.Count -gt 10) { $list = @($list[0..9]) }
+        }
+    } catch { }
+    return ,$list
 }
 
 function Get-PairId([string]$Token) {
@@ -2118,13 +2145,49 @@ function Get-NetBase([string]$Raw) {
     return @{ base = ($uri.Scheme + '://' + $hostName + ':' + $port); host = $hostName; port = $port }
 }
 
+function Get-NetSavedPublic {
+    $out = @()
+    foreach ($p in @($script:Net.saved)) {
+        $out += @{ url = [string]$p.url; name = [string]$p.name; last = [double]$p.last }
+    }
+    return ,$out
+}
+
+function Store-NetSaved([string]$Url, [string]$Name) {
+    $new = @()
+    foreach ($p in @($script:Net.saved)) {
+        if ([string]$p.url -ne $Url) { $new += $p }
+    }
+    $entry = @{ url = $Url; name = $Name; last = (Get-UnixNow) }
+    $new = @($entry) + $new
+    if ($new.Count -gt 10) { $new = @($new[0..9]) }
+    $script:Net.saved = @($new)
+    Save-Pairs
+}
+
+function Forget-NetSaved([string]$Raw) {
+    $target = $Raw
+    try { $target = (Get-NetBase $Raw).base } catch { }
+    $before = @($script:Net.saved).Count
+    $new = @()
+    foreach ($p in @($script:Net.saved)) {
+        if ([string]$p.url -ne $target) { $new += $p }
+    }
+    if (@($new).Count -ne $before) {
+        $script:Net.saved = @($new)
+        Save-Pairs
+    }
+    return @{ ok = $true; saved = (Get-NetSavedPublic) }
+}
+
 function Get-NetStatus {
-    if ($null -eq $script:Net.pc) { return @{ ok = $true; connected = $false } }
+    $saved = Get-NetSavedPublic
+    if ($null -eq $script:Net.pc) { return @{ ok = $true; connected = $false; saved = $saved } }
     $pc = $script:Net.pc
     $h = ''
     $p = 8770
     try { $u = New-Object System.Uri([string]$pc.url); $h = $u.Host; $p = $u.Port } catch { }
-    return @{ ok = $true; connected = $true; name = [string]$pc.name; host = $h; port = $p; url = [string]$pc.url }
+    return @{ ok = $true; connected = $true; name = [string]$pc.name; host = $h; port = $p; url = [string]$pc.url; saved = $saved }
 }
 
 function Disconnect-NetPc {
@@ -2173,7 +2236,8 @@ function Connect-NetPc([string]$Url, [string]$Code) {
     $name = [string](Get-Prop $obj 'name' $info.host)
     if (-not $name) { $name = $info.host }
     $script:Net.pc = @{ url = $info.base; token = $token; name = $name; kind = 'net' }
-    return @{ ok = $true; name = $name; host = $info.host; port = $info.port; url = $info.base }
+    Store-NetSaved $info.base $name
+    return @{ ok = $true; name = $name; host = $info.host; port = $info.port; url = $info.base; saved = (Get-NetSavedPublic) }
 }
 
 function Invoke-Dispatch([string]$Path, $Data) {
@@ -2217,6 +2281,8 @@ function Invoke-Dispatch([string]$Path, $Data) {
             return Connect-NetPc ([string](Get-Prop $Data 'url' '')) ([string](Get-Prop $Data 'code' ''))
         }
         '/api/net/disconnect' { return Disconnect-NetPc }
+        '/api/net/saved' { return @{ ok = $true; saved = (Get-NetSavedPublic) } }
+        '/api/net/forget' { return Forget-NetSaved ([string](Get-Prop $Data 'url' '')) }
         '/api/phone/list' {
             return Invoke-PhoneList ([string](Get-Prop $Data 'backend' '')) ([string](Get-Prop $Data 'path' '@root'))
         }
@@ -2547,6 +2613,7 @@ foreach ($h in @($script:LanHosts)) { $script:BaseUrls += ('http://' + $h + ':' 
 if ($script:BaseUrls.Count -eq 0) { $script:BaseUrls = @('http://127.0.0.1:' + $chosenPort) }
 
 $script:App.pairs = Load-Pairs
+$script:Net.saved = Load-NetSaved
 Invoke-Autoconnect
 
 Write-Host ''

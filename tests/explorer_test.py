@@ -448,13 +448,24 @@ try:
     code2 = str(obj.get("code") or "")
     check("второй ПК: доступ включён", obj.get("ok") is True and obj.get("enabled") is True and bool(re.fullmatch(r"\d{6}", code2)), obj)
     st, obj = api("/api/net/status", {})
-    check("net status до подключения", obj.get("ok") is True and obj.get("connected") is False, obj)
+    check("net status до подключения", obj.get("ok") is True and obj.get("connected") is False and obj.get("saved") == [], obj)
     st, obj = api("/api/net/connect", {"url": "http://127.0.0.1:%d/w" % PORT2, "code": "000000"})
     check("net connect неверный код -> ошибка", obj.get("ok") is False, obj)
     st, obj = api("/api/net/connect", {"url": "127.0.0.1:%d" % PORT2, "code": code2})
     check("net connect: URL без схемы и /w", obj.get("ok") is True and bool(obj.get("name")) and obj.get("port") == PORT2, obj)
+    net_url = "http://127.0.0.1:%d" % PORT2
+    net_saved = obj.get("saved") or []
+    check("net connect сохраняет компьютер в списке", len(net_saved) == 1 and net_saved[0].get("url") == net_url
+          and bool(net_saved[0].get("name")), net_saved)
+    pairs_path = TMP / ("pairs-explorer-test-%d.json" % os.getpid())
+    try:
+        pf = json.loads(pairs_path.read_text(encoding="utf-8"))
+    except Exception:
+        pf = {}
+    check("net сохранённый компьютер записан в файл", ((pf.get("net_pcs") or [{}])[0] or {}).get("url") == net_url, pf.get("net_pcs"))
     st, obj = api("/api/net/status", {})
-    check("net status после подключения", obj.get("ok") is True and obj.get("connected") is True and obj.get("port") == PORT2, obj)
+    check("net status после подключения", obj.get("ok") is True and obj.get("connected") is True and obj.get("port") == PORT2
+          and len(obj.get("saved") or []) == 1, obj)
     st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
     net_roots = [e["name"] for e in obj.get("entries", [])]
     check("net list @root: диски и домашняя папка", obj.get("ok") is True and "Домашняя папка" in net_roots and len(net_roots) >= 2, net_roots)
@@ -496,6 +507,16 @@ try:
     check("net delete", obj.get("ok") is True and not (net_dir / "С сетевого ПК").exists(), obj)
     st, obj = api("/api/net/disconnect", {})
     check("net disconnect", obj.get("ok") is True, obj)
+    st, obj = api("/api/net/status", {})
+    saved = obj.get("saved") or []
+    check("net сохранённый компьютер остаётся после отключения",
+          obj.get("connected") is False and len(saved) == 1 and saved[0].get("url") == net_url, obj)
+    st, obj = api("/api/net/saved", {})
+    check("net saved endpoint", obj.get("ok") is True and len(obj.get("saved") or []) == 1, obj)
+    st, obj = api("/api/net/forget", {"url": "127.0.0.1:%d" % PORT2})
+    check("net forget удаляет сохранённый", obj.get("ok") is True and obj.get("saved") == [], obj)
+    st, obj = api("/api/net/status", {})
+    check("net forget сохраняется в состоянии", obj.get("saved") == [], obj)
     st, obj = api("/api/phone/list", {"backend": "net", "path": "@root"})
     check("net list после отключения -> ошибка", obj.get("ok") is False and "не подключён" in obj.get("error", "").lower(), obj)
 

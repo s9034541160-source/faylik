@@ -90,7 +90,7 @@ AUTO_DELAY = 3.0
 SHARE_LOCK = threading.Lock()
 SHARE_STATE = {"enabled": False, "code": "", "token": "", "fails": {}}
 NET_LOCK = threading.Lock()
-NET_STATE = {"pc": None}
+NET_STATE = {"pc": None, "saved": []}
 WEB_HTML = BASE_DIR / "android" / "app" / "assets" / "web.html"
 
 
@@ -1149,9 +1149,26 @@ def mtp_devices():
 # Приложение faylik на телефоне (HTTP + QR-привязка)
 # --------------------------------------------------------------------------
 
-def _load_pairs():
+def _pairs_doc():
     try:
         data = json.loads(PAIRS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_pairs_doc(doc):
+    try:
+        tmp = PAIRS_FILE.with_name(PAIRS_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, PAIRS_FILE)
+    except OSError:
+        pass
+
+
+def _load_pairs():
+    try:
+        data = _pairs_doc()
         raw = data.get("pairs") if isinstance(data, dict) else []
         pairs = []
         for p in raw or []:
@@ -1173,12 +1190,9 @@ def _load_pairs():
 
 
 def _save_pairs(pairs):
-    try:
-        tmp = PAIRS_FILE.with_name(PAIRS_FILE.name + ".tmp")
-        tmp.write_text(json.dumps({"pairs": pairs}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, PAIRS_FILE)
-    except OSError:
-        pass
+    doc = _pairs_doc()
+    doc["pairs"] = pairs
+    _save_pairs_doc(doc)
 
 
 def _store_pair(phone):
@@ -2587,6 +2601,64 @@ def _share_zip_add(zf, path, arcname):
             pass
 
 
+NET_SAVED_MAX = 10
+
+
+def _load_net_saved():
+    raw = _pairs_doc().get("net_pcs") or []
+    saved = []
+    for p in raw:
+        if not isinstance(p, dict) or not p.get("url"):
+            continue
+        try:
+            last = float(p.get("last") or 0)
+        except (TypeError, ValueError):
+            last = 0
+        saved.append({
+            "url": str(p.get("url")),
+            "name": str(p.get("name") or "")[:60],
+            "last": last,
+        })
+    saved.sort(key=lambda x: x.get("last", 0), reverse=True)
+    return saved[:NET_SAVED_MAX]
+
+
+def _save_net_saved(saved):
+    doc = _pairs_doc()
+    doc["net_pcs"] = saved
+    _save_pairs_doc(doc)
+
+
+def net_saved_public():
+    with NET_LOCK:
+        return [{"url": p["url"], "name": p.get("name") or "", "last": p.get("last", 0)}
+                for p in NET_STATE["saved"]]
+
+
+def _net_remember(base, name):
+    with NET_LOCK:
+        saved = [p for p in NET_STATE["saved"] if p.get("url") != base]
+        saved.insert(0, {"url": base, "name": name, "last": time.time()})
+        NET_STATE["saved"] = saved[:NET_SAVED_MAX]
+        snapshot = list(NET_STATE["saved"])
+    _save_net_saved(snapshot)
+
+
+def net_forget(raw_url):
+    base, _, _ = _net_url(raw_url)
+    with NET_LOCK:
+        before = list(NET_STATE["saved"])
+        saved = [p for p in before if p.get("url") != base]
+        if len(saved) != len(before):
+            NET_STATE["saved"] = saved
+            snapshot = list(saved)
+        else:
+            snapshot = None
+    if snapshot is not None:
+        _save_net_saved(snapshot)
+    return {"ok": True, "saved": net_saved_public()}
+
+
 def net_phone():
     with NET_LOCK:
         pc = NET_STATE["pc"]
@@ -2598,8 +2670,9 @@ def net_phone():
 def net_status():
     with NET_LOCK:
         pc = NET_STATE["pc"]
+    saved = net_saved_public()
     if not pc:
-        return {"ok": True, "connected": False}
+        return {"ok": True, "connected": False, "saved": saved}
     parts = urllib.parse.urlsplit(pc["url"])
     return {
         "ok": True,
@@ -2608,6 +2681,7 @@ def net_status():
         "host": parts.hostname or "",
         "port": parts.port or 8770,
         "url": pc["url"],
+        "saved": saved,
     }
 
 
@@ -2676,7 +2750,9 @@ def net_connect(raw_url, raw_code):
         NET_STATE["pc"] = pc
     if old:
         _app_drop_conn(old)
-    return {"ok": True, "name": name, "host": host, "port": port, "url": base}
+    _net_remember(base, name)
+    return {"ok": True, "name": name, "host": host, "port": port, "url": base,
+            "saved": net_saved_public()}
 
 
 # --------------------------------------------------------------------------
@@ -3539,6 +3615,10 @@ class Handler(BaseHTTPRequestHandler):
             return net_connect(str(data.get("url") or ""), str(data.get("code") or ""))
         if path == "/api/net/disconnect":
             return net_disconnect()
+        if path == "/api/net/saved":
+            return {"ok": True, "saved": net_saved_public()}
+        if path == "/api/net/forget":
+            return net_forget(str(data.get("url") or ""))
         if path == "/api/phone/list":
             return phone_list(str(data.get("backend") or ""), str(data.get("path") or "/"))
         if path == "/api/phone/size":
@@ -3578,6 +3658,8 @@ def main(argv=None):
 
     with APP_LOCK:
         APP_STATE["pairs"] = _load_pairs()
+    with NET_LOCK:
+        NET_STATE["saved"] = _load_net_saved()
     token = secrets.token_urlsafe(18)
     server = None
     for candidate in range(args.port, args.port + 20):

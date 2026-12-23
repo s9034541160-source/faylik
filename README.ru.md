@@ -127,6 +127,10 @@
   появятся в правой панели, как память телефона. Работают копирование и перемещение в обе
   стороны с прогрессом и окном конфликтов, вставка внутри другого ПК, переименование, удаление,
   свойства и подсчёт размера папки.
+- **Сохранённые компьютеры:** после успешного подключения адрес и имя другого ПК запоминаются
+  (в `faylik-pairs.json`, ключ `net_pcs`). В окне вкладки «Другой ПК» появляется список
+  «Сохранённые компьютеры»: клик подставляет адрес, × удаляет. Токен доступа не сохраняется —
+  при каждом подключении нужен актуальный 6‑значный код с экрана второго ПК.
 - Работает в обеих версиях проводника — `explorer.py` и `explorer.ps1`; страница веб‑режима
   общая с приложением на телефоне.
 - **Сценарии:** ноутбук ↔ ноутбук, ноутбук ↔ компьютер, телефон (браузер) ↔ ноутбук/компьютер,
@@ -268,8 +272,8 @@ Node.js для проверки JS, PowerShell 5.1 для PS‑версии и `
 ```bat
 python tests\phone_server_test.py     :: сервер приложения (PhoneServer.java), 84 проверки
 python tests\app_backend_test.py      :: проводник Python + приложение, 122 проверки
-python tests\explorer_test.py         :: проводник Python + FTP, 121 проверка
-python tests\ps_backend_test.py       :: PowerShell‑версия, 134 проверки
+python tests\explorer_test.py         :: проводник Python + FTP, 127 проверок
+python tests\ps_backend_test.py       :: PowerShell‑версия, 140 проверок
 python tests\test_faylik.py           :: простая перекидка faylik.py, 40 проверок
 python tests\check_explorer_js.py     :: синтаксис JS в explorer.html и web.html (нужен Node.js)
 python tests\dex_check.py faylik.apk  :: классы в classes.dex (если APK собран)
@@ -283,7 +287,8 @@ python tests\dex_check.py faylik.apk  :: классы в classes.dex (если A
 - `faylik.py`, `static/pc.html`, `static/phone.html` — простая перекидка через QR‑код и папку `Sync`.
 - `explorer.py`, `static/explorer.html`, `mtp_bridge.ps1` — двухпанельный проводник на Python:
   компьютер, приложение faylik, FTP‑клиент, MTP через проводник Windows, общий доступ к ПК и
-  вкладка «Другой ПК»; сохранённые пары — `faylik-pairs.json` (создаётся после первой привязки).
+  вкладка «Другой ПК»; сохранённые пары и компьютеры — `faylik-pairs.json` (создаётся после первой
+  привязки или подключения).
 - `explorer.ps1`, `explorer-ps.bat` — тот же проводник на встроенном PowerShell (без Python):
   локальные файлы, телефон через приложение, общий доступ к ПК и вкладка «Другой ПК».
 - `android/` — исходники приложения, `assets/web.html` (веб‑режим), `build_apk.py`.
